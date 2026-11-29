@@ -8,6 +8,16 @@ names exactly which ones changed.
 
 ## [Unreleased]
 
+## [0.0.7]
+
+Takes payments through Stripe, with the EMR's subscription plans and coupons,
+and runs in Docker. The AsterMD platform hears much more of the journey: page
+views, the cart total, the checkout's shipping and payment steps, the start of
+identity verification, the checkout consents and the affiliate link. Priced
+add-ons are charged at their own price, a different billing address reaches the
+provider, and several intake-form and thank-you page problems are fixed.
+Requires `astermd/sdk` 0.0.9 and `stripe/stripe-php` 22.
+
 ### Funnel tracking: page views, cart total, checkout detail events
 
 The AsterMD platform now hears more of the journey. Requires `astermd/sdk`
@@ -335,6 +345,60 @@ and added again.
 
 - `core/Catalog/CatalogBuilder.php`, `core/Catalog/CatalogValidator.php`,
   `core/Console/ValidateCommand.php`, `core/Domain/CartRules.php`
+
+### Stripe orders name their products, and a held deployment holds one-time products
+
+The PaymentIntent's `description` lists every line's product name, and each
+`astermd_line_items` metadata entry carries its line's `name`, cut short before
+an order would outgrow Stripe's 500-character metadata limit, so a payment can
+be read in Stripe's dashboard. The EMR ignores the names. A one-time line (one
+with no subscription plan) now settles by `payment.settlement` like a
+prescription, so an `authorize` deployment holds it instead of charging it.
+
+- `core/Payment/Stripe/StripePayload.php`, `docs/ARCHITECTURE.md`
+
+### A different billing address reaches the provider
+
+Billing was always sent as the delivery address. When the buyer gives a
+different billing address at checkout, Vrio and CheckoutChamp now receive it,
+and Vrio's `shipping_same` is false. The billing name starts as the delivery
+name and follows it until the buyer edits it, and the thank-you page shows the
+billing address. Then `npm run build`.
+
+- `core/Payment/Vrio/VrioPayload.php`,
+  `core/Payment/CheckoutChamp/CheckoutChampPayload.php`, `theme/js/checkout.js`,
+  `theme/templates/pages/checkout.twig`, `theme/templates/pages/thank-you.twig`
+
+### Intake form fixes
+
+- A paragraph field shows its content, and the questionnaire has one progress
+  bar instead of two.
+- A two-button group renders both of its buttons.
+- The date field's picker panel renders.
+- A form whose `db_fields` map is keyed by field id rather than by answer name
+  now finds its answers, so a mapped date of birth reaches the lead instead of
+  being dropped. A key that is no field's id is still read as a name.
+
+Then `npm run build`.
+
+- `core/Forms/FieldViewModel.php`, `core/Forms/RecordMapper.php`,
+  `core/Forms/TeleformMetadata.php`, `core/Forms/TeleformSource.php`,
+  `core/Verification/VerificationStep.php`, `core/Checkout/CheckoutService.php`,
+  `theme/templates/pages/intake/form.twig`,
+  `theme/templates/partials/intake/field-paragraph.twig`,
+  `theme/templates/partials/intake/field-button.twig`,
+  `theme/templates/partials/intake/field-date.twig`
+
+### Styling, footer and CI
+
+The built CSS and JS match their sources again; a stale build had left the site
+unstyled. Checkout field labels line up, and the footer names the current
+copyright holder. Pull requests to `main` must now pass PHPUnit on PHP 8.4 and
+8.5 and a check that the committed build matches the sources.
+
+- `public/assets/build/`, `theme/css/app.css`,
+  `theme/templates/pages/checkout.twig`, `theme/templates/partials/footer.twig`,
+  `theme/templates/partials/footer-compliance.twig`, `.github/workflows/ci.yml`
 
 ## [0.0.6]
 
