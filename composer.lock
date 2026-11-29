@@ -4,19 +4,19 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "912fd1573c9ed7872adaaa596453f2c0",
+    "content-hash": "377eddfa15f976e99aa41496efa2736f",
     "packages": [
         {
             "name": "astermd/checkoutchamp-client",
             "version": "v0.0.2",
             "source": {
                 "type": "git",
-                "url": "https://github.com/astermd/checkoutchamp-client.git",
+                "url": "https://github.com/astermd/php-checkoutchamp-client.git",
                 "reference": "260242292a11b2e2512397112f39b91949d74dce"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/astermd/checkoutchamp-client/zipball/260242292a11b2e2512397112f39b91949d74dce",
+                "url": "https://api.github.com/repos/astermd/php-checkoutchamp-client/zipball/260242292a11b2e2512397112f39b91949d74dce",
                 "reference": "260242292a11b2e2512397112f39b91949d74dce",
                 "shasum": ""
             },
