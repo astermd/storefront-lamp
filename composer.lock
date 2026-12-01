@@ -4,19 +4,19 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "963c6630e128bec86eeaa862c6596274",
+    "content-hash": "377eddfa15f976e99aa41496efa2736f",
     "packages": [
         {
             "name": "astermd/checkoutchamp-client",
             "version": "v0.0.2",
             "source": {
                 "type": "git",
-                "url": "https://github.com/astermd/checkoutchamp-client.git",
+                "url": "https://github.com/astermd/php-checkoutchamp-client.git",
                 "reference": "260242292a11b2e2512397112f39b91949d74dce"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/astermd/checkoutchamp-client/zipball/260242292a11b2e2512397112f39b91949d74dce",
+                "url": "https://api.github.com/repos/astermd/php-checkoutchamp-client/zipball/260242292a11b2e2512397112f39b91949d74dce",
                 "reference": "260242292a11b2e2512397112f39b91949d74dce",
                 "shasum": ""
             },
@@ -66,16 +66,16 @@
         },
         {
             "name": "astermd/sdk",
-            "version": "v0.0.4",
+            "version": "v0.0.9",
             "source": {
                 "type": "git",
-                "url": "https://github.com/astermd/sdk.git",
-                "reference": "8f5e81ab928bb10b6089cb1a7fa4eaef05ebf6db"
+                "url": "https://github.com/astermd/php-sdk.git",
+                "reference": "c591af31110d8221c4c4972fbcb538d7abeaa89a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/astermd/sdk/zipball/8f5e81ab928bb10b6089cb1a7fa4eaef05ebf6db",
-                "reference": "8f5e81ab928bb10b6089cb1a7fa4eaef05ebf6db",
+                "url": "https://api.github.com/repos/astermd/php-sdk/zipball/c591af31110d8221c4c4972fbcb538d7abeaa89a",
+                "reference": "c591af31110d8221c4c4972fbcb538d7abeaa89a",
                 "shasum": ""
             },
             "require": {
@@ -107,10 +107,11 @@
             "authors": [
                 {
                     "name": "AsterMD",
-                    "email": "info@astermd.com"
+                    "email": "hello@astermd.com"
                 }
             ],
-            "description": "Official PHP SDK for the AsterMD order-flow API.",
+            "description": "Official PHP SDK for the AsterMD telehealth API: sessions, intake forms and orders.",
+            "homepage": "https://www.astermd.com/",
             "keywords": [
                 "API-Client",
                 "astermd",
@@ -121,11 +122,11 @@
                 "telehealth"
             ],
             "support": {
-                "email": "info@astermd.com",
-                "issues": "https://github.com/astermd/sdk/issues",
-                "source": "https://github.com/astermd/sdk/tree/v0.0.4"
+                "email": "hello@astermd.com",
+                "issues": "https://github.com/astermd/php-sdk/issues",
+                "source": "https://github.com/astermd/php-sdk"
             },
-            "time": "2026-11-03T07:04:12+00:00"
+            "time": "2026-11-27T18:35:39+00:00"
         },
         {
             "name": "astermd/vrio-client",

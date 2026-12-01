@@ -8,6 +8,130 @@ names exactly which ones changed.
 
 ## [Unreleased]
 
+## [0.0.7]
+
+Takes payments through Stripe, with the EMR's subscription plans and coupons,
+and runs in Docker. The AsterMD platform hears much more of the journey: page
+views, the cart total, the checkout's shipping and payment steps, the start of
+identity verification, the checkout consents and the affiliate link. Priced
+add-ons are charged at their own price, a different billing address reaches the
+provider, and several intake-form and thank-you page problems are fixed.
+Requires `astermd/sdk` 0.0.9 and `stripe/stripe-php` 22.
+
+### Funnel tracking: page views, cart total, checkout detail events
+
+The AsterMD platform now hears more of the journey. Requires `astermd/sdk`
+0.0.9.
+
+- **Every page** reports a `page_view` with its type, path, full URL, title and
+  referrer, plus the product on a product page. It is sent after the response
+  (`fastcgi_finish_request()` under PHP-FPM), so no page waits on it. The
+  funnel's own routes are classified by the core; content pages are listed in
+  the new `app.session.page_types` in `config/app.php` (home, terms, privacy and
+  telehealth consent as shipped). Anything unlisted reports as `other`.
+- **The cart** sent on every change now carries its total (every line,
+  before any promotion) and the deployment's `payment.currency`.
+- **`added_shipping_info`** is reported once per journey when the checkout's
+  address block is complete: `checkout.js` posts the shipping fields alone to
+  the new `POST /checkout/shipping/`, which checks them against the submit's own
+  rules. Without JavaScript the submit reports it instead.
+- **`added_payment_info`** is reported once per journey by the submit, before
+  the charge, with the payment method. Both detail events carry the product,
+  the total and the currency, go through the checkout-event create endpoint,
+  and are written to the local trail as `checkout.shipping_added` and
+  `checkout.payment_added`.
+- **`begin_identity_verification`** is reported the first time a journey opens
+  `/verify/`, after the response.
+
+A `product_id` that is not a 24-hex EMR id is left out of every event: the
+platform refuses the whole page view (400) or checkout event (500) for one.
+`docs/INTEGRATION-NOTES.md` item 6 is corrected — each checkout-event create
+adds a record, and only updates rewrite the session's first one — and items
+35–37 record how the new endpoints behave.
+
+Nothing is sent while AsterMD analytics is off. A failed call is logged
+(`session_event.request_failed`, `after_response.task_failed`) and never
+reaches the visitor. `public/index.php` changed: a deployment that keeps its
+own copy must add the after-response call.
+
+- `composer.json`, `composer.lock`, `config/app.php`, `config/routes.php`,
+  `public/index.php`, `core/Support/AfterResponse.php`,
+  `core/Emr/SessionEventGateway.php`, `core/Emr/EmrSessionEventGateway.php`,
+  `core/Emr/NullSessionEventGateway.php`,
+  `core/Emr/DeferredSessionEventGateway.php`, `core/Emr/PageView.php`,
+  `core/Emr/CartGateway.php`, `core/Emr/EmrCartGateway.php`,
+  `core/Emr/NullCartGateway.php`, `core/Emr/CartMirror.php`,
+  `core/Http/Middleware/PageViewMiddleware.php`,
+  `core/Http/Controller/CheckoutController.php`,
+  `core/Http/Controller/VerifyController.php`,
+  `core/Checkout/CheckoutEventReporter.php`,
+  `core/Checkout/EmrCheckoutEventReporter.php`,
+  `core/Checkout/NullCheckoutEventReporter.php`,
+  `core/Checkout/CheckoutService.php`, `core/Observability/Boundary.php`,
+  `core/Observability/Instrumentation.php`,
+  `core/Observability/InstrumentedCartGateway.php`,
+  `core/Observability/InstrumentedCheckoutEventReporter.php`,
+  `core/Observability/InstrumentedSessionEventGateway.php`,
+  `core/Bootstrap/AppFactory.php`, `theme/js/checkout.js`,
+  `theme/templates/pages/checkout.twig`, `public/assets/build/`,
+  `core/Completion/Completion.php`, `core/Observability/OperationalCounts.php`,
+  `docs/ARCHITECTURE.md`, `docs/INTEGRATION-NOTES.md`, `docs/OPERATIONS.md`,
+  `README.md`, `CLAUDE.md`, `CHANGELOG.md`, and tests
+
+### Checkout consent reaches the lead on the AsterMD platform
+
+The marketing and SMS consents asked at checkout were recorded only locally.
+When an order is placed they are now sent to the buyer's lead (opportunity):
+`marketing` as `marketing_consent` and `transactional_sms` as
+`communication_consent`, a decline as `false`. A journey whose intake form
+already created a lead gets an update carrying only those fields; one without a
+lead (a product with no intake form) gets a lead created from the checkout
+buyer, linked to the session like any other. The mapping is the new optional
+`emr_field` on each consent in `config/consent.php`; the platform has no
+SMS-only field. Nothing is sent while AsterMD analytics is off, and a failure is
+logged as `checkout.lead_consent_failed` without affecting the order.
+
+- `config/consent.php`, `core/Checkout/ConsentDefinition.php`,
+  `core/Checkout/Consents.php`, `core/Checkout/LeadConsentSync.php`,
+  `core/Checkout/CheckoutService.php`, `core/Bootstrap/AppFactory.php`,
+  `tests/Checkout/LeadConsentSyncTest.php`, `tests/Checkout/ConsentsTest.php`,
+  `tests/Checkout/CheckoutServiceTest.php`, `CHANGELOG.md`
+
+### `theme:sync` builds products sold only through a subscription plan
+
+A channel can sell a product through a subscription plan without listing it
+under its products; Channel Details then returns it only on the plan's row
+(`subscriptions[].product`). The sync used to build the catalog from the
+product list alone, so such a product and its plan were dropped without a
+word. `CatalogBuilder` now builds it from the plan row, once however many plans
+sell it, keeping only the variants a plan sells. It applies only when a plan
+for the product parsed, so a channel whose provider takes no plans is
+unchanged, and a product the channel also lists is still built from the list.
+
+- `core/Catalog/CatalogBuilder.php`, `tests/Catalog/CatalogBuilderTest.php`,
+  `CHANGELOG.md`
+
+### Affiliate links reach the session and the opportunity
+
+An affiliate landing was attributed only once an order was placed: the
+session-create call and the opportunity carried no affiliate at all. The
+affiliate link now goes to the sales API as `affiliate_link_id`, top-level on
+session create and inside `attribution` on opportunity create, and the sales
+service resolves the owning affiliate from it. The value is the `_amd` token
+exactly as it arrived when the link carried one, and the plain `affid` id
+otherwise; the token is forwarded rather than decrypted, because the
+storefront's own reading of `_amd` does not recover the link id from it. The
+plain UTM and `c1`–`c5` parameters are sent as before. Like the rest of
+first-touch attribution, a later affiliate link on the same session never
+replaces the first.
+
+Takes `astermd/sdk` 0.0.7. Run `composer install`.
+
+- `core/Attribution/Attribution.php`, `core/Journey/SessionResolver.php`,
+  `core/Forms/LeadWriter.php`, `tests/Attribution/AttributionTest.php`,
+  `tests/Journey/SessionResolverTest.php`, `tests/Forms/LeadWriterTest.php`,
+  `docs/SPEC-REFERENCE.md`, `composer.json`, `composer.lock`, `CHANGELOG.md`
+
 ### README, contact email and package metadata
 
 Documentation and package metadata only; no code or behaviour change. The
@@ -221,6 +345,60 @@ and added again.
 
 - `core/Catalog/CatalogBuilder.php`, `core/Catalog/CatalogValidator.php`,
   `core/Console/ValidateCommand.php`, `core/Domain/CartRules.php`
+
+### Stripe orders name their products, and a held deployment holds one-time products
+
+The PaymentIntent's `description` lists every line's product name, and each
+`astermd_line_items` metadata entry carries its line's `name`, cut short before
+an order would outgrow Stripe's 500-character metadata limit, so a payment can
+be read in Stripe's dashboard. The EMR ignores the names. A one-time line (one
+with no subscription plan) now settles by `payment.settlement` like a
+prescription, so an `authorize` deployment holds it instead of charging it.
+
+- `core/Payment/Stripe/StripePayload.php`, `docs/ARCHITECTURE.md`
+
+### A different billing address reaches the provider
+
+Billing was always sent as the delivery address. When the buyer gives a
+different billing address at checkout, Vrio and CheckoutChamp now receive it,
+and Vrio's `shipping_same` is false. The billing name starts as the delivery
+name and follows it until the buyer edits it, and the thank-you page shows the
+billing address. Then `npm run build`.
+
+- `core/Payment/Vrio/VrioPayload.php`,
+  `core/Payment/CheckoutChamp/CheckoutChampPayload.php`, `theme/js/checkout.js`,
+  `theme/templates/pages/checkout.twig`, `theme/templates/pages/thank-you.twig`
+
+### Intake form fixes
+
+- A paragraph field shows its content, and the questionnaire has one progress
+  bar instead of two.
+- A two-button group renders both of its buttons.
+- The date field's picker panel renders.
+- A form whose `db_fields` map is keyed by field id rather than by answer name
+  now finds its answers, so a mapped date of birth reaches the lead instead of
+  being dropped. A key that is no field's id is still read as a name.
+
+Then `npm run build`.
+
+- `core/Forms/FieldViewModel.php`, `core/Forms/RecordMapper.php`,
+  `core/Forms/TeleformMetadata.php`, `core/Forms/TeleformSource.php`,
+  `core/Verification/VerificationStep.php`, `core/Checkout/CheckoutService.php`,
+  `theme/templates/pages/intake/form.twig`,
+  `theme/templates/partials/intake/field-paragraph.twig`,
+  `theme/templates/partials/intake/field-button.twig`,
+  `theme/templates/partials/intake/field-date.twig`
+
+### Styling, footer and CI
+
+The built CSS and JS match their sources again; a stale build had left the site
+unstyled. Checkout field labels line up, and the footer names the current
+copyright holder. Pull requests to `main` must now pass PHPUnit on PHP 8.4 and
+8.5 and a check that the committed build matches the sources.
+
+- `public/assets/build/`, `theme/css/app.css`,
+  `theme/templates/pages/checkout.twig`, `theme/templates/partials/footer.twig`,
+  `theme/templates/partials/footer-compliance.twig`, `.github/workflows/ci.yml`
 
 ## [0.0.6]
 
