@@ -40,12 +40,30 @@ final class EmrSessionEventGateway implements SessionEventGateway
         ));
     }
 
-    public function beginIdentityVerification(string $session): void
+    public function identityVerificationInitiated(string $session): void
     {
         $this->send(
             $session,
-            'begin_identity_verification',
-            static fn (AsterMDClient $client) => $client->sessionEvents()->beginIdentityVerification($session),
+            'identity_verification_initiated',
+            static fn (AsterMDClient $client) => $client->sessionEvents()->identityVerificationInitiated($session),
+        );
+    }
+
+    public function identityVerificationInProgress(string $session, array $meta = []): void
+    {
+        $this->send(
+            $session,
+            'identity_verification_inprogress',
+            static fn (AsterMDClient $client) => $client->sessionEvents()->identityVerificationInProgress($session, $meta),
+        );
+    }
+
+    public function identityVerificationCompleted(string $session, array $meta = []): void
+    {
+        $this->send(
+            $session,
+            'identity_verification_completed',
+            static fn (AsterMDClient $client) => $client->sessionEvents()->identityVerificationCompleted($session, $meta),
         );
     }
 

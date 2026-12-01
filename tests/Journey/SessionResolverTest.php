@@ -97,6 +97,7 @@ final class SessionResolverTest extends TestCase
         'upsell_outcomes' => ['sleep-support' => 'declined'],
         'upsell_quotes' => ['vitamin-b12' => 1999],
         'verification' => self::VERDICT,
+        'verification_attempts' => 3,
         'receipt' => self::RECEIPT,
         'completed_at' => '2026-08-25T10:01:00+00:00',
         'session_retired' => true,
@@ -474,6 +475,9 @@ final class SessionResolverTest extends TestCase
                 // Carried: the identity verdict is the questionnaire's verdict
                 // one rule later (`[22.20]`).
                 'verification' => self::VERDICT,
+                // Carried with the verdict it counts, so the next attempt
+                // reported to the EMR is the fourth, not a first.
+                'verification_attempts' => 3,
                 // Carried: without these three a re-minted journey is admitted
                 // to the receipt by `placed_orders` and no longer remembers
                 // having been there, so the completion actions fire a second

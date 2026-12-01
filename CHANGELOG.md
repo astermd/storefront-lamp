@@ -8,6 +8,40 @@ names exactly which ones changed.
 
 ## [Unreleased]
 
+### Identity verification is reported step by step
+
+The sales API renamed `begin_identity_verification` to
+`identity_verification_initiated` and refuses the old name with a 400. It adds
+two events, and the storefront now reports all three:
+
+- `identity_verification_initiated` when a journey first opens `/verify/`,
+  once per journey, as before.
+- `identity_verification_inprogress` on every submit that runs the check, with
+  meta `{attempt, status}`. The attempt number counts the verdicts this journey
+  has recorded, and the status is that verdict: `passed`, `failed` or
+  `inconclusive`.
+- `identity_verification_completed` once per journey, when the verdict is
+  `passed` or `failed`, with meta `{status}`. An inconclusive answer is a check
+  that did not decide, so it leaves verification in progress.
+
+A submit that arrives before the page was ever opened reports the start first,
+so the EMR always sees initiated, then in progress, then complete. All three are
+sent after the response. Journey state gains `verification_attempts`, carried
+with the verdict when a session is re-minted. A journey that recorded the old
+start event reports the start once more under its new name.
+
+Requires `astermd/sdk` 0.0.10. Run `composer install`.
+
+- `composer.json`, `composer.lock`, `core/Emr/SessionEventGateway.php`,
+  `core/Emr/EmrSessionEventGateway.php`, `core/Emr/NullSessionEventGateway.php`,
+  `core/Emr/DeferredSessionEventGateway.php`,
+  `core/Observability/InstrumentedSessionEventGateway.php`,
+  `core/Observability/Boundary.php`, `core/Support/AfterResponse.php`,
+  `core/Http/Controller/VerifyController.php`, `core/Journey/JourneyState.php`,
+  `core/Journey/SessionResolver.php`, `docs/INTEGRATION-NOTES.md` (the funnel
+  items are renumbered 36–38, after the plan item that already held 35),
+  `docs/ARCHITECTURE.md`, `README.md`, `CLAUDE.md`, `CHANGELOG.md`, and tests
+
 ## [0.0.7]
 
 Takes payments through Stripe, with the EMR's subscription plans and coupons,
@@ -47,7 +81,7 @@ A `product_id` that is not a 24-hex EMR id is left out of every event: the
 platform refuses the whole page view (400) or checkout event (500) for one.
 `docs/INTEGRATION-NOTES.md` item 6 is corrected — each checkout-event create
 adds a record, and only updates rewrite the session's first one — and items
-35–37 record how the new endpoints behave.
+36–38 record how the new endpoints behave.
 
 Nothing is sent while AsterMD analytics is off. A failed call is logged
 (`session_event.request_failed`, `after_response.task_failed`) and never

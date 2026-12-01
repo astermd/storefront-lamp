@@ -123,7 +123,15 @@ final class PageViewMiddlewareTest extends TestCase
                 throw new \RuntimeException('down');
             }
 
-            public function beginIdentityVerification(string $session): void
+            public function identityVerificationInitiated(string $session): void
+            {
+            }
+
+            public function identityVerificationInProgress(string $session, array $meta = []): void
+            {
+            }
+
+            public function identityVerificationCompleted(string $session, array $meta = []): void
             {
             }
         };

@@ -9,7 +9,7 @@ namespace AsterMD\Storefront\Support;
 /**
  * Work that should happen for this request but not before its response.
  *
- * Tracking calls the buyer has no reason to wait for — a page view, the start
+ * Tracking calls the buyer has no reason to wait for — a page view, a step
  * of identity verification — are queued here and run once the page has been
  * sent. Under PHP-FPM, {@see self::run()} hands the response to the client with
  * `fastcgi_finish_request()` first, so the visitor's page is complete before

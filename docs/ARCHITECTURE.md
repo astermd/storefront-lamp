@@ -81,7 +81,7 @@ web-server level by the shipped `deploy/` configs.
 `public/index.php` holds no logic at all — a `require`, the app's `run()`, and then
 `Support\AfterResponse::run()`, which sends the tracking calls queued while the page was
 built once the response has gone out (`fastcgi_finish_request()` under PHP-FPM). Only
-stateless calls are queued — page views and the start of identity verification; anything
+stateless calls are queued — page views and the identity-verification steps; anything
 journey state records, or whose order against other calls matters, stays inline. Everything the
 application knows about how its pieces fit together lives in `AppFactory::create()`, which
 is the one place all of them are allowed to know about each other. Everything else receives

@@ -97,16 +97,34 @@ final class EmrSessionEventGatewayTest extends TestCase
         self::assertSame(['type' => 'product', 'path' => '/products/lab/'], $body['page']);
     }
 
-    public function testBeginningVerificationPostsTheBareEvent(): void
+    /**
+     * The three verification steps each post their own event name; the start
+     * carries no meta, and the other two carry exactly the meta they were given.
+     */
+    public function testEachVerificationStepPostsItsOwnEvent(): void
     {
         $http = $this->http();
         $gateway = new EmrSessionEventGateway($this->clients(), (new CapturedLog())->log, $http);
 
-        $gateway->beginIdentityVerification('sess-1');
+        $gateway->identityVerificationInitiated('sess-1');
+        [$path, $initiated] = $this->lastEvent($http);
+        $gateway->identityVerificationInProgress('sess-1', ['attempt' => 2, 'status' => 'inconclusive']);
+        [, $inProgress] = $this->lastEvent($http);
+        $gateway->identityVerificationCompleted('sess-1', ['status' => 'passed']);
+        [, $completed] = $this->lastEvent($http);
 
-        [$path, $body] = $this->lastEvent($http);
         self::assertStringEndsWith('/v1/sales/session-events/create', $path);
-        self::assertSame(['session' => 'sess-1', 'event' => 'begin_identity_verification'], $body);
+        self::assertSame(['session' => 'sess-1', 'event' => 'identity_verification_initiated'], $initiated);
+        self::assertSame([
+            'session' => 'sess-1',
+            'event' => 'identity_verification_inprogress',
+            'meta' => ['attempt' => 2, 'status' => 'inconclusive'],
+        ], $inProgress);
+        self::assertSame([
+            'session' => 'sess-1',
+            'event' => 'identity_verification_completed',
+            'meta' => ['status' => 'passed'],
+        ], $completed);
     }
 
     /**
@@ -141,10 +159,13 @@ final class EmrSessionEventGatewayTest extends TestCase
         );
 
         $gateway->pageView('sess-1', new PageView(PageType::Home, '/'));
-        $gateway->beginIdentityVerification('sess-1');
+        $gateway->identityVerificationInitiated('sess-1');
+        $gateway->identityVerificationInProgress('sess-1', ['attempt' => 1, 'status' => 'passed']);
+        $gateway->identityVerificationCompleted('sess-1', ['status' => 'passed']);
 
+        $order = ['page_view', 'identity_verification_initiated', 'identity_verification_inprogress', 'identity_verification_completed'];
         self::assertSame([], $http->requests);
-        self::assertSame(['page_view', 'begin_identity_verification'], $after->queued());
+        self::assertSame($order, $after->queued());
 
         $after->run();
 
@@ -154,7 +175,7 @@ final class EmrSessionEventGatewayTest extends TestCase
                 $events[] = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR)['event'];
             }
         }
-        self::assertSame(['page_view', 'begin_identity_verification'], $events);
+        self::assertSame($order, $events, 'sent in the order raised');
     }
 
     private function http(): FakeEmrHttpClient
