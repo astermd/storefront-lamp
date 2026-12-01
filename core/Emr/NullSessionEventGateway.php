@@ -16,7 +16,7 @@ final class NullSessionEventGateway implements SessionEventGateway
     {
     }
 
-    public function beginIdentityVerification(string $session): void
+    public function identityVerificationInitiated(string $session): void
     {
     }
 }

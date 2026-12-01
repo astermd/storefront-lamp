@@ -33,13 +33,13 @@ final class InstrumentedSessionEventGateway implements SessionEventGateway
         );
     }
 
-    public function beginIdentityVerification(string $session): void
+    public function identityVerificationInitiated(string $session): void
     {
         $this->timer->measure(
             Boundary::SessionEvent,
-            fn () => $this->inner->beginIdentityVerification($session),
+            fn () => $this->inner->identityVerificationInitiated($session),
             null,
-            ['operation' => 'begin_identity_verification', 'session' => $session],
+            ['operation' => 'identity_verification_initiated', 'session' => $session],
         );
     }
 }

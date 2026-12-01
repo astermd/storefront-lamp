@@ -8,6 +8,34 @@ names exactly which ones changed.
 
 ## [Unreleased]
 
+### Identity verification start renamed
+
+The sales API renamed `begin_identity_verification` to
+`identity_verification_initiated` and refuses the old name with a 400. The
+storefront sends the new name, still once per journey: when a journey first
+opens `/verify/`, or on the first submit if the page was never opened. It is
+sent after the response. A journey that recorded the old start event reports
+the start once more under its new name.
+
+The EMR keeps one start per session and answers a repeat with a 200 and null
+data (a 304 with no body on servers without that answer). Both count as
+success and neither is logged as a failure.
+
+The later verification steps, `identity_verification_inprogress` and
+`identity_verification_completed`, are recorded by the EMR itself when it runs
+the check and when the verdict or document review lands. The storefront does
+not send them, and the EMR refuses them from a client.
+
+Requires `astermd/sdk` 0.0.10. Run `composer install`.
+
+- `composer.json`, `composer.lock`, `core/Emr/SessionEventGateway.php`,
+  `core/Emr/EmrSessionEventGateway.php`, `core/Emr/NullSessionEventGateway.php`,
+  `core/Emr/DeferredSessionEventGateway.php`,
+  `core/Observability/InstrumentedSessionEventGateway.php`,
+  `core/Http/Controller/VerifyController.php`, `docs/INTEGRATION-NOTES.md`
+  (the funnel items are renumbered 36–38, after the plan item that already
+  held 35), `README.md`, `CLAUDE.md`, `CHANGELOG.md`, and tests
+
 ## [0.0.7]
 
 Takes payments through Stripe, with the EMR's subscription plans and coupons,
@@ -47,7 +75,7 @@ A `product_id` that is not a 24-hex EMR id is left out of every event: the
 platform refuses the whole page view (400) or checkout event (500) for one.
 `docs/INTEGRATION-NOTES.md` item 6 is corrected — each checkout-event create
 adds a record, and only updates rewrite the session's first one — and items
-35–37 record how the new endpoints behave.
+36–38 record how the new endpoints behave.
 
 Nothing is sent while AsterMD analytics is off. A failed call is logged
 (`session_event.request_failed`, `after_response.task_failed`) and never

@@ -29,8 +29,8 @@ final class DeferredSessionEventGateway implements SessionEventGateway
         $this->after->defer('page_view', fn () => $this->inner->pageView($session, $page));
     }
 
-    public function beginIdentityVerification(string $session): void
+    public function identityVerificationInitiated(string $session): void
     {
-        $this->after->defer('begin_identity_verification', fn () => $this->inner->beginIdentityVerification($session));
+        $this->after->defer('identity_verification_initiated', fn () => $this->inner->identityVerificationInitiated($session));
     }
 }

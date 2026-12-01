@@ -13,6 +13,7 @@ use AsterMD\Storefront\Support\AfterResponse;
 use AsterMD\Storefront\Support\Config;
 use AsterMD\Storefront\Tests\Support\CapturedLog;
 use AsterMD\Storefront\Tests\Support\FakeEmrHttpClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class EmrSessionEventGatewayTest extends TestCase
@@ -97,16 +98,48 @@ final class EmrSessionEventGatewayTest extends TestCase
         self::assertSame(['type' => 'product', 'path' => '/products/lab/'], $body['page']);
     }
 
-    public function testBeginningVerificationPostsTheBareEvent(): void
+    /** The start of verification carries nothing but the session. */
+    public function testTheStartOfVerificationPostsTheSessionAlone(): void
     {
         $http = $this->http();
         $gateway = new EmrSessionEventGateway($this->clients(), (new CapturedLog())->log, $http);
 
-        $gateway->beginIdentityVerification('sess-1');
+        $gateway->identityVerificationInitiated('sess-1');
 
         [$path, $body] = $this->lastEvent($http);
         self::assertStringEndsWith('/v1/sales/session-events/create', $path);
-        self::assertSame(['session' => 'sess-1', 'event' => 'begin_identity_verification'], $body);
+        self::assertSame(['session' => 'sess-1', 'event' => 'identity_verification_initiated'], $body);
+    }
+
+    /**
+     * The EMR keeps one start per session and answers a repeat as success
+     * with nothing written: a 200 with null data, or a bodiless 304. Neither
+     * is a failure to log.
+     *
+     * @return iterable<string, array{0: int, 1: array<string, mixed>|string}>
+     */
+    public static function repeatAnswers(): iterable
+    {
+        yield 'already recorded' => [200, [
+            'success' => true,
+            'message' => 'Session event already recorded, nothing written',
+            'data' => null,
+        ]];
+        yield 'not modified' => [304, ''];
+    }
+
+    /** @param array<string, mixed>|string $body */
+    #[DataProvider('repeatAnswers')]
+    public function testARepeatedStartIsNotLoggedAsAFailure(int $status, array|string $body): void
+    {
+        $log = new CapturedLog();
+        $http = new FakeEmrHttpClient(self::TOKEN_ROUTE + ['/session-events/create' => [$status, $body]]);
+        $gateway = new EmrSessionEventGateway($this->clients(), $log->log, $http);
+
+        $gateway->identityVerificationInitiated('sess-1');
+
+        $this->lastEvent($http);
+        self::assertSame([], $log->lines());
     }
 
     /**
@@ -141,10 +174,11 @@ final class EmrSessionEventGatewayTest extends TestCase
         );
 
         $gateway->pageView('sess-1', new PageView(PageType::Home, '/'));
-        $gateway->beginIdentityVerification('sess-1');
+        $gateway->identityVerificationInitiated('sess-1');
 
+        $order = ['page_view', 'identity_verification_initiated'];
         self::assertSame([], $http->requests);
-        self::assertSame(['page_view', 'begin_identity_verification'], $after->queued());
+        self::assertSame($order, $after->queued());
 
         $after->run();
 
@@ -154,7 +188,7 @@ final class EmrSessionEventGatewayTest extends TestCase
                 $events[] = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR)['event'];
             }
         }
-        self::assertSame(['page_view', 'begin_identity_verification'], $events);
+        self::assertSame($order, $events, 'sent in the order raised');
     }
 
     private function http(): FakeEmrHttpClient

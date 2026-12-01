@@ -24,6 +24,7 @@ use AsterMD\Storefront\Tests\Support\RecordingSessionEventGateway;
 use AsterMD\Storefront\Tests\Support\TempDatabase;
 use AsterMD\Storefront\Verification\IdentityGateway;
 use AsterMD\Storefront\Verification\IdentityVerdict;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -127,10 +128,10 @@ final class VerifyPageTest extends TestCase
 
     /**
      * Opening the step is when verification starts, and the second open is
-     * the same check continuing: one `begin_identity_verification` per
+     * the same check continuing: one `identity_verification_initiated` per
      * journey. The page itself reports as part of the questionnaire.
      */
-    public function testTheFirstOpenOfTheStepReportsThatVerificationBegan(): void
+    public function testTheFirstOpenOfTheStepReportsThatVerificationWasInitiated(): void
     {
         $events = new RecordingSessionEventGateway();
         $app = $this->app(overrides: [SessionEventGateway::class => $events]);
@@ -138,10 +139,42 @@ final class VerifyPageTest extends TestCase
         $this->render($app);
         $this->render($app);
 
-        self::assertSame([self::SESSION], $events->verificationsBegun);
+        self::assertSame([self::SESSION], $events->verificationsInitiated);
         self::assertCount(2, $events->pageViews);
         self::assertSame(PageType::Intake, $events->pageViews[0]['page']->type);
         self::assertSame('/verify/', $events->pageViews[0]['page']->path);
+    }
+
+    /**
+     * The EMR records the check in progress and its completion itself, so a
+     * check that runs — passed, failed or undecided, once or again — reports
+     * nothing past the start.
+     */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    #[TestWith([null])]
+    public function testAChecksOutcomeReportsNothingPastTheStart(?bool $status): void
+    {
+        $events = new RecordingSessionEventGateway();
+        $app = $this->app(gateway: $this->gateway(status: $status), overrides: [SessionEventGateway::class => $events]);
+
+        $this->render($app);
+        $this->submit($app);
+        $this->submit($app);
+
+        self::assertSame([self::SESSION], $events->verificationsInitiated);
+    }
+
+    /** A submit that arrives without the page having been opened still reports the start, once. */
+    public function testASubmitWithoutAnOpenReportsTheStart(): void
+    {
+        $events = new RecordingSessionEventGateway();
+        $app = $this->app(gateway: $this->gateway(status: false), overrides: [SessionEventGateway::class => $events]);
+
+        $this->submit($app);
+        $this->submit($app);
+
+        self::assertSame([self::SESSION], $events->verificationsInitiated);
     }
 
     public function testNoMockupSampleDataSurvivesAnywhereInTheRenderedPage(): void

@@ -106,6 +106,9 @@ final class VerifyController
         JourneyState::VERIFICATION_INCONCLUSIVE => 'This check could not be completed just now. Nothing is wrong with the details you gave us, and you can carry on.',
     ];
 
+    /** The EMR's name for the event, used as the journey's deduplication key too. */
+    private const string INITIATED_EVENT = 'identity_verification_initiated';
+
     /**
      * What the same outcomes say to a buyer the gate is holding.
      *
@@ -123,9 +126,6 @@ final class VerifyController
      *
      * @var array<string, string>
      */
-    /** The EMR's name for the event, used as the journey's deduplication key too. */
-    private const string BEGIN_EVENT = 'begin_identity_verification';
-
     private const array HELD_NOTICE = [
         JourneyState::VERIFICATION_FAILED => 'We could not confirm your identity from the details we hold, and we cannot continue until it is confirmed. There is nothing to change on this page — if one of the details you gave us earlier is wrong, go back and correct it. Otherwise contact support and we will confirm it with you.',
         JourneyState::VERIFICATION_INCONCLUSIVE => 'This check could not be completed just now, and we cannot continue until it has run. Nothing is wrong with the details you gave us. Try again in a few minutes, or contact support and we will complete it with you.',
@@ -145,20 +145,12 @@ final class VerifyController
 
     /**
      * Opening this page is when identity verification starts, so the first
-     * open of a journey reports `begin_identity_verification`. Once per
-     * journey, through the same deduplication the checkout's funnel events
-     * use: a reload, or a return after a held verdict, is the same check
-     * continuing rather than a new one.
+     * open of a journey reports `identity_verification_initiated`.
      */
     public function show(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $state = $this->journeys->state();
-        $session = $this->journeys->sessionUuid();
-
-        if ($state !== null && $session !== null && !$state->hasEmrEvent(self::BEGIN_EVENT)) {
-            $this->events->beginIdentityVerification($session);
-            $state->recordEmrEvent(self::BEGIN_EVENT);
-        }
+        $this->reportInitiated($state);
 
         return $this->render($request, $response, $this->cart(), $state, attempted: false);
     }
@@ -197,6 +189,7 @@ final class VerifyController
         if ($state === null) {
             $this->log->warning('verify.journey_unavailable', []);
         } else {
+            $this->reportInitiated($state);
             $this->step->run(
                 $cart,
                 $state,
@@ -218,6 +211,27 @@ final class VerifyController
         FurthestStep::advance($state, self::STEP);
 
         return self::redirect($response, $this->onwardPath($cart, $state));
+    }
+
+    /**
+     * Once per journey, through the same deduplication the checkout's funnel
+     * events use: a reload, or a return after a held verdict, is the same
+     * check continuing rather than a new one. The EMR also keeps only the
+     * first per session; the guard saves the call.
+     *
+     * A submit reports it too, so a check that runs without the page ever
+     * having been opened still follows a start. What happens after the start
+     * is the EMR's to record: it logs the check in progress when it runs it,
+     * and completion when the verdict or the document review lands.
+     */
+    private function reportInitiated(?JourneyState $state): void
+    {
+        $session = $this->journeys->sessionUuid();
+
+        if ($state !== null && $session !== null && !$state->hasEmrEvent(self::INITIATED_EVENT)) {
+            $this->events->identityVerificationInitiated($session);
+            $state->recordEmrEvent(self::INITIATED_EVENT);
+        }
     }
 
     /**

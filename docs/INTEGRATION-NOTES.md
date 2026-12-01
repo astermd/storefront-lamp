@@ -938,11 +938,22 @@ only thing that makes that a one-time cost is the note.
 
 ## Funnel tracking events
 
-### 35. `session-events/create` takes two events, and validates the page strictly
+### 36. `session-events/create` takes two events from a client, and validates the page strictly
 
-- **Only `page_view` and `begin_identity_verification` are accepted.** Any
-  other `event` answers 400 (`Event must be one of: page_view,
-  begin_identity_verification`).
+- **A client may send only `page_view` and `identity_verification_initiated`.**
+  Anything else answers 400 with `Event must be one of: …` naming the list.
+  That includes `begin_identity_verification`, the start event's former name,
+  and the later verification steps: the EMR records
+  `identity_verification_inprogress` when it runs the identity check and
+  `identity_verification_completed` when the patient is verified or the
+  document is approved, and accepts neither from a client.
+- **`identity_verification_initiated` is kept once per session.** A repeat
+  answers 200 with `data: null` and the message `Session event already
+  recorded, nothing written`; a server without that answer replies 304 with no
+  body. `EmrSessionEventGateway` treats both as success, and the journey's own
+  once-per-journey guard means a repeat is rarely sent at all.
+- **`identity_verification_initiated` sets the session's `last_step`;** a page
+  view does not.
 - **`page.type` is a closed list** — `home`, `product`, `cart`, `intake`,
   `checkout`, `upsell`, `thank_you`, `cms`, `other` — and anything else answers
   400. `page.path` must not be empty.
@@ -952,21 +963,20 @@ only thing that makes that a one-time cost is the note.
 - **A session the EMR has never minted is accepted** with a 201. Nothing ties
   the event to a real journey, which is one more reason the storefront reports
   only against the session attribution resolved.
-- **A page view never moves the session's `last_step`.** It does set
-  `last_page` (`{type, path, product_id}`) on the session read-model and
-  appears in the session's event timeline.
+- **A page view sets `last_page` instead** — `{type, path, product_id}` on
+  the session read-model — and appears in the session's event timeline.
 - **The storefront's API credential cannot read the log back**:
   `session-events/list` answers 403. The session read-model is where a page
   view can be seen.
 
-### 36. A detail event's `product_id` must be an object id, or the create answers 500
+### 37. A detail event's `product_id` must be an object id, or the create answers 500
 
 `checkout-events/create` with a `product_id` that is not a 24-hex object id
 answers **500** and records nothing — not the 400 a validation failure would
 give. `EmrCheckoutEventReporter` sends the id only when it has that shape.
 `payment_method` outside `card|apple_pay|google_pay|paypal` answers 400.
 
-### 37. The cart stores and echoes `cart_total` and `currency`
+### 38. The cart stores and echoes `cart_total` and `currency`
 
 `carts/create` and `carts/update` return `cart_total` and `currency` on the
 cart, and both appear in the `cart_initiated` / `cart_update` events on the

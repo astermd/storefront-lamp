@@ -17,16 +17,16 @@ final class RecordingSessionEventGateway implements SessionEventGateway
     /** @var list<array{session: string, page: PageView}> */
     public array $pageViews = [];
 
-    /** @var list<string> the session of each `begin_identity_verification` */
-    public array $verificationsBegun = [];
+    /** @var list<string> the session of each `identity_verification_initiated` */
+    public array $verificationsInitiated = [];
 
     public function pageView(string $session, PageView $page): void
     {
         $this->pageViews[] = ['session' => $session, 'page' => $page];
     }
 
-    public function beginIdentityVerification(string $session): void
+    public function identityVerificationInitiated(string $session): void
     {
-        $this->verificationsBegun[] = $session;
+        $this->verificationsInitiated[] = $session;
     }
 }

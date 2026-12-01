@@ -19,5 +19,13 @@ interface SessionEventGateway
 {
     public function pageView(string $session, PageView $page): void;
 
-    public function beginIdentityVerification(string $session): void;
+    /**
+     * The visitor opened the identity-verification step.
+     *
+     * The only verification event a client sends. The EMR records
+     * `identity_verification_inprogress` and `identity_verification_completed`
+     * itself, when it runs the check and when the verdict or the document
+     * review lands, and refuses both from a client.
+     */
+    public function identityVerificationInitiated(string $session): void;
 }
