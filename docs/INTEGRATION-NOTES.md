@@ -938,13 +938,21 @@ only thing that makes that a one-time cost is the note.
 
 ## Funnel tracking events
 
-### 36. `session-events/create` takes a closed set of events, and validates the page strictly
+### 36. `session-events/create` takes two events from a client, and validates the page strictly
 
-- **The event names are a closed list:** `page_view` and the
-  identity-verification steps, named `identity_verification_*`. Anything
-  else answers 400 with `Event must be one of: …` naming the list, and that
-  includes `begin_identity_verification`, the start event's former name.
-- **An identity-verification event sets the session's `last_step`;** a page
+- **A client may send only `page_view` and `identity_verification_initiated`.**
+  Anything else answers 400 with `Event must be one of: …` naming the list.
+  That includes `begin_identity_verification`, the start event's former name,
+  and the later verification steps: the EMR records
+  `identity_verification_inprogress` when it runs the identity check and
+  `identity_verification_completed` when the patient is verified or the
+  document is approved, and accepts neither from a client.
+- **`identity_verification_initiated` is kept once per session.** A repeat
+  answers 200 with `data: null` and the message `Session event already
+  recorded, nothing written`; a server without that answer replies 304 with no
+  body. `EmrSessionEventGateway` treats both as success, and the journey's own
+  once-per-journey guard means a repeat is rarely sent at all.
+- **`identity_verification_initiated` sets the session's `last_step`;** a page
   view does not.
 - **`page.type` is a closed list** — `home`, `product`, `cart`, `intake`,
   `checkout`, `upsell`, `thank_you`, `cms`, `other` — and anything else answers

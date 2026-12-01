@@ -17,12 +17,8 @@ final class RecordingSessionEventGateway implements SessionEventGateway
     /** @var list<array{session: string, page: PageView}> */
     public array $pageViews = [];
 
-    /**
-     * Every identity-verification event, in the order raised.
-     *
-     * @var list<array{event: string, session: string, meta: array<string, mixed>}>
-     */
-    public array $verification = [];
+    /** @var list<string> the session of each `identity_verification_initiated` */
+    public array $verificationsInitiated = [];
 
     public function pageView(string $session, PageView $page): void
     {
@@ -31,22 +27,6 @@ final class RecordingSessionEventGateway implements SessionEventGateway
 
     public function identityVerificationInitiated(string $session): void
     {
-        $this->verification[] = ['event' => 'identity_verification_initiated', 'session' => $session, 'meta' => []];
-    }
-
-    public function identityVerificationInProgress(string $session, array $meta = []): void
-    {
-        $this->verification[] = ['event' => 'identity_verification_inprogress', 'session' => $session, 'meta' => $meta];
-    }
-
-    public function identityVerificationCompleted(string $session, array $meta = []): void
-    {
-        $this->verification[] = ['event' => 'identity_verification_completed', 'session' => $session, 'meta' => $meta];
-    }
-
-    /** @return list<string> the verification events' names, in order */
-    public function verificationEvents(): array
-    {
-        return array_column($this->verification, 'event');
+        $this->verificationsInitiated[] = $session;
     }
 }

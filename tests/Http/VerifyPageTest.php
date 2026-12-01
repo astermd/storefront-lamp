@@ -24,6 +24,7 @@ use AsterMD\Storefront\Tests\Support\RecordingSessionEventGateway;
 use AsterMD\Storefront\Tests\Support\TempDatabase;
 use AsterMD\Storefront\Verification\IdentityGateway;
 use AsterMD\Storefront\Verification\IdentityVerdict;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -138,85 +139,42 @@ final class VerifyPageTest extends TestCase
         $this->render($app);
         $this->render($app);
 
-        self::assertSame(['identity_verification_initiated'], $events->verificationEvents());
-        self::assertSame(self::SESSION, $events->verification[0]['session']);
+        self::assertSame([self::SESSION], $events->verificationsInitiated);
         self::assertCount(2, $events->pageViews);
         self::assertSame(PageType::Intake, $events->pageViews[0]['page']->type);
         self::assertSame('/verify/', $events->pageViews[0]['page']->path);
     }
 
-    /** A passing check is one step through, and the end of verification. */
-    public function testAPassingCheckIsInProgressAndThenCompleted(): void
-    {
-        $events = new RecordingSessionEventGateway();
-        $app = $this->app(gateway: $this->gateway(status: true), overrides: [SessionEventGateway::class => $events]);
-
-        $this->render($app);
-        $this->submit($app);
-
-        self::assertSame([
-            ['event' => 'identity_verification_initiated', 'session' => self::SESSION, 'meta' => []],
-            ['event' => 'identity_verification_inprogress', 'session' => self::SESSION, 'meta' => ['attempt' => 1, 'status' => 'passed']],
-            ['event' => 'identity_verification_completed', 'session' => self::SESSION, 'meta' => ['status' => 'passed']],
-        ], $events->verification);
-    }
-
     /**
-     * An inconclusive answer is a check that did not decide, so verification
-     * stays in progress: every attempt is counted and none completes it.
+     * The EMR records the check in progress and its completion itself, so a
+     * check that runs — passed, failed or undecided, once or again — reports
+     * nothing past the start.
      */
-    public function testAnInconclusiveCheckStaysInProgressAndCountsEachAttempt(): void
+    #[TestWith([true])]
+    #[TestWith([false])]
+    #[TestWith([null])]
+    public function testAChecksOutcomeReportsNothingPastTheStart(?bool $status): void
     {
         $events = new RecordingSessionEventGateway();
-        $app = $this->app(gateway: $this->gateway(status: null), overrides: [SessionEventGateway::class => $events]);
+        $app = $this->app(gateway: $this->gateway(status: $status), overrides: [SessionEventGateway::class => $events]);
 
         $this->render($app);
         $this->submit($app);
         $this->submit($app);
 
-        self::assertSame(
-            ['identity_verification_initiated', 'identity_verification_inprogress', 'identity_verification_inprogress'],
-            $events->verificationEvents(),
-        );
-        self::assertSame(['attempt' => 1, 'status' => 'inconclusive'], $events->verification[1]['meta']);
-        self::assertSame(['attempt' => 2, 'status' => 'inconclusive'], $events->verification[2]['meta']);
+        self::assertSame([self::SESSION], $events->verificationsInitiated);
     }
 
-    /**
-     * A refused identity is a final verdict too, and completion is reported
-     * once per journey: a second attempt is still counted as progress.
-     */
-    public function testAFailedCheckCompletesVerificationOnce(): void
+    /** A submit that arrives without the page having been opened still reports the start, once. */
+    public function testASubmitWithoutAnOpenReportsTheStart(): void
     {
         $events = new RecordingSessionEventGateway();
         $app = $this->app(gateway: $this->gateway(status: false), overrides: [SessionEventGateway::class => $events]);
 
-        $this->render($app);
         $this->submit($app);
         $this->submit($app);
 
-        self::assertSame([
-            'identity_verification_initiated',
-            'identity_verification_inprogress',
-            'identity_verification_completed',
-            'identity_verification_inprogress',
-        ], $events->verificationEvents());
-        self::assertSame(['status' => 'failed'], $events->verification[2]['meta']);
-        self::assertSame(['attempt' => 2, 'status' => 'failed'], $events->verification[3]['meta']);
-    }
-
-    /** A submit that arrives without the page having been opened still reads as started first. */
-    public function testASubmitWithoutAnOpenReportsTheStartFirst(): void
-    {
-        $events = new RecordingSessionEventGateway();
-        $app = $this->app(gateway: $this->gateway(status: true), overrides: [SessionEventGateway::class => $events]);
-
-        $this->submit($app);
-
-        self::assertSame(
-            ['identity_verification_initiated', 'identity_verification_inprogress', 'identity_verification_completed'],
-            $events->verificationEvents(),
-        );
+        self::assertSame([self::SESSION], $events->verificationsInitiated);
     }
 
     public function testNoMockupSampleDataSurvivesAnywhereInTheRenderedPage(): void

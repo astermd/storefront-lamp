@@ -30,8 +30,8 @@ enum Boundary: string
     case CartMirror = 'emr.cart_mirror';
 
     /**
-     * The browsing events only the storefront sees: page views and the
-     * identity-verification steps. Sent after the response, so the latency here
+     * The browsing events only the storefront sees: page views and the start
+     * of identity verification. Sent after the response, so the latency here
      * is the worker's and not the visitor's.
      */
     case SessionEvent = 'emr.session_event';

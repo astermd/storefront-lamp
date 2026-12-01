@@ -8,27 +8,23 @@ names exactly which ones changed.
 
 ## [Unreleased]
 
-### Identity verification is reported step by step
+### Identity verification start renamed
 
 The sales API renamed `begin_identity_verification` to
-`identity_verification_initiated` and refuses the old name with a 400. It adds
-two events, and the storefront now reports all three:
+`identity_verification_initiated` and refuses the old name with a 400. The
+storefront sends the new name, still once per journey: when a journey first
+opens `/verify/`, or on the first submit if the page was never opened. It is
+sent after the response. A journey that recorded the old start event reports
+the start once more under its new name.
 
-- `identity_verification_initiated` when a journey first opens `/verify/`,
-  once per journey, as before.
-- `identity_verification_inprogress` on every submit that runs the check, with
-  meta `{attempt, status}`. The attempt number counts the verdicts this journey
-  has recorded, and the status is that verdict: `passed`, `failed` or
-  `inconclusive`.
-- `identity_verification_completed` once per journey, when the verdict is
-  `passed` or `failed`, with meta `{status}`. An inconclusive answer is a check
-  that did not decide, so it leaves verification in progress.
+The EMR keeps one start per session and answers a repeat with a 200 and null
+data (a 304 with no body on servers without that answer). Both count as
+success and neither is logged as a failure.
 
-A submit that arrives before the page was ever opened reports the start first,
-so the EMR always sees initiated, then in progress, then complete. All three are
-sent after the response. Journey state gains `verification_attempts`, carried
-with the verdict when a session is re-minted. A journey that recorded the old
-start event reports the start once more under its new name.
+The later verification steps, `identity_verification_inprogress` and
+`identity_verification_completed`, are recorded by the EMR itself when it runs
+the check and when the verdict or document review lands. The storefront does
+not send them, and the EMR refuses them from a client.
 
 Requires `astermd/sdk` 0.0.10. Run `composer install`.
 
@@ -36,11 +32,9 @@ Requires `astermd/sdk` 0.0.10. Run `composer install`.
   `core/Emr/EmrSessionEventGateway.php`, `core/Emr/NullSessionEventGateway.php`,
   `core/Emr/DeferredSessionEventGateway.php`,
   `core/Observability/InstrumentedSessionEventGateway.php`,
-  `core/Observability/Boundary.php`, `core/Support/AfterResponse.php`,
-  `core/Http/Controller/VerifyController.php`, `core/Journey/JourneyState.php`,
-  `core/Journey/SessionResolver.php`, `docs/INTEGRATION-NOTES.md` (the funnel
-  items are renumbered 36–38, after the plan item that already held 35),
-  `docs/ARCHITECTURE.md`, `README.md`, `CLAUDE.md`, `CHANGELOG.md`, and tests
+  `core/Http/Controller/VerifyController.php`, `docs/INTEGRATION-NOTES.md`
+  (the funnel items are renumbered 36–38, after the plan item that already
+  held 35), `README.md`, `CLAUDE.md`, `CHANGELOG.md`, and tests
 
 ## [0.0.7]
 

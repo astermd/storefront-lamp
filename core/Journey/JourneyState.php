@@ -415,16 +415,6 @@ final class JourneyState
     public ?array $verification = null;
 
     /**
-     * How many identity-check outcomes this journey has recorded — the
-     * `attempt` the EMR's `identity_verification_inprogress` event carries.
-     *
-     * Counted by {@see self::recordVerification()}, so every recorded verdict
-     * is one attempt whatever it said, and kept beside the verdict rather than
-     * inside it so the verdict keeps the shape `[22.20]`'s record is read in.
-     */
-    public int $verificationAttempts = 0;
-
-    /**
      * When the completion actions fired, or null while they have not
      * (`[17.1]`).
      *
@@ -506,8 +496,6 @@ final class JourneyState
         $state->upsellOutcomes = self::stringMap($journeyState['upsell_outcomes'] ?? null);
         $state->upsellQuotes = self::centsMap($journeyState['upsell_quotes'] ?? null);
         $state->verification = self::verdict($journeyState['verification'] ?? null);
-        $attempts = $journeyState['verification_attempts'] ?? 0;
-        $state->verificationAttempts = is_int($attempts) ? max(0, $attempts) : 0;
         $state->receipt = self::nullableMap($journeyState['receipt'] ?? null);
         $completedAt = $journeyState['completed_at'] ?? null;
         $state->completedAt = is_string($completedAt) && $completedAt !== '' ? $completedAt : null;
@@ -527,7 +515,7 @@ final class JourneyState
      * writes to the `sessions` table, so a card here is a card at rest in the
      * database (`[15.8]`).
      *
-     * @return array{furthest_step: ?string, emr_events: list<string>, reconciled: bool, read_model_shape: ?int, cart: array<string, mixed>, cart_mirrored: bool, form_answers: array<string, array<string, mixed>>, form_status: array<string, string>, disqualified_rule: ?string, disqualified_teleform: ?string, buyer: array<string, string>, promotion: array{code: string, discount_cents: int, reference?: string}|null, promotion_quoted_against: ?string, accepted_bumps: list<string>, consents: list<array{key: string, granted: bool, copy_version: string, copy_shown: string, at: string}>, placed_orders: list<string>, payment_handle: array{kind: string, handle: array<string, string>}|null, pending_payment: array{reference: string, idempotency_key: string, claimed_at: string}|null, upsell_queue: list<string>, upsell_cursor: int, upsell_outcomes: array<string, string>, upsell_quotes: array<string, int>, verification: array{status: string, at: string, basis: ?string, check: ?string}|null, verification_attempts: int, receipt: array<string, mixed>|null, completed_at: ?string, session_retired: bool}
+     * @return array{furthest_step: ?string, emr_events: list<string>, reconciled: bool, read_model_shape: ?int, cart: array<string, mixed>, cart_mirrored: bool, form_answers: array<string, array<string, mixed>>, form_status: array<string, string>, disqualified_rule: ?string, disqualified_teleform: ?string, buyer: array<string, string>, promotion: array{code: string, discount_cents: int, reference?: string}|null, promotion_quoted_against: ?string, accepted_bumps: list<string>, consents: list<array{key: string, granted: bool, copy_version: string, copy_shown: string, at: string}>, placed_orders: list<string>, payment_handle: array{kind: string, handle: array<string, string>}|null, pending_payment: array{reference: string, idempotency_key: string, claimed_at: string}|null, upsell_queue: list<string>, upsell_cursor: int, upsell_outcomes: array<string, string>, upsell_quotes: array<string, int>, verification: array{status: string, at: string, basis: ?string, check: ?string}|null, receipt: array<string, mixed>|null, completed_at: ?string, session_retired: bool}
      */
     public function toArray(): array
     {
@@ -564,7 +552,6 @@ final class JourneyState
             // the setter allowed.
             'upsell_quotes' => self::centsMap($this->upsellQuotes),
             'verification' => $this->verification,
-            'verification_attempts' => $this->verificationAttempts,
             'receipt' => $this->receipt,
             'completed_at' => $this->completedAt,
             'session_retired' => $this->sessionRetired,
@@ -828,7 +815,6 @@ final class JourneyState
             'basis' => $basis,
             'check' => $check,
         ];
-        ++$this->verificationAttempts;
     }
 
     /**

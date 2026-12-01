@@ -106,6 +106,9 @@ final class VerifyController
         JourneyState::VERIFICATION_INCONCLUSIVE => 'This check could not be completed just now. Nothing is wrong with the details you gave us, and you can carry on.',
     ];
 
+    /** The EMR's name for the event, used as the journey's deduplication key too. */
+    private const string INITIATED_EVENT = 'identity_verification_initiated';
+
     /**
      * What the same outcomes say to a buyer the gate is holding.
      *
@@ -123,20 +126,6 @@ final class VerifyController
      *
      * @var array<string, string>
      */
-    /** The EMR's names for the once-per-journey events, used as the journey's deduplication keys too. */
-    private const string INITIATED_EVENT = 'identity_verification_initiated';
-
-    private const string COMPLETED_EVENT = 'identity_verification_completed';
-
-    /**
-     * The verdicts that end verification. An inconclusive answer is not one of
-     * them: it is a check that did not decide, and the step stays in progress
-     * until one does.
-     *
-     * @var list<string>
-     */
-    private const array FINAL_VERDICTS = [JourneyState::VERIFICATION_PASSED, JourneyState::VERIFICATION_FAILED];
-
     private const array HELD_NOTICE = [
         JourneyState::VERIFICATION_FAILED => 'We could not confirm your identity from the details we hold, and we cannot continue until it is confirmed. There is nothing to change on this page — if one of the details you gave us earlier is wrong, go back and correct it. Otherwise contact support and we will confirm it with you.',
         JourneyState::VERIFICATION_INCONCLUSIVE => 'This check could not be completed just now, and we cannot continue until it has run. Nothing is wrong with the details you gave us. Try again in a few minutes, or contact support and we will complete it with you.',
@@ -200,13 +189,13 @@ final class VerifyController
         if ($state === null) {
             $this->log->warning('verify.journey_unavailable', []);
         } else {
-            $verdict = $this->step->run(
+            $this->reportInitiated($state);
+            $this->step->run(
                 $cart,
                 $state,
                 (array) ($request->getParsedBody() ?? []),
                 RequestContext::fromRequest($request)->clientIp,
             );
-            $this->reportOutcome($state, $verdict->status);
         }
 
         if (!$this->preconditions->satisfied('verification_satisfied', $cart, $state)) {
@@ -227,7 +216,13 @@ final class VerifyController
     /**
      * Once per journey, through the same deduplication the checkout's funnel
      * events use: a reload, or a return after a held verdict, is the same
-     * check continuing rather than a new one.
+     * check continuing rather than a new one. The EMR also keeps only the
+     * first per session; the guard saves the call.
+     *
+     * A submit reports it too, so a check that runs without the page ever
+     * having been opened still follows a start. What happens after the start
+     * is the EMR's to record: it logs the check in progress when it runs it,
+     * and completion when the verdict or the document review lands.
      */
     private function reportInitiated(?JourneyState $state): void
     {
@@ -236,34 +231,6 @@ final class VerifyController
         if ($state !== null && $session !== null && !$state->hasEmrEvent(self::INITIATED_EVENT)) {
             $this->events->identityVerificationInitiated($session);
             $state->recordEmrEvent(self::INITIATED_EVENT);
-        }
-    }
-
-    /**
-     * Every check that ran is a step through verification, and a final verdict
-     * ends it — once per journey, so a buyer who fails and then passes on a
-     * retry has already been reported complete by the failure.
-     *
-     * The start is reported first when it has not been, so a submit that
-     * arrives without the page ever having been opened still reads to the EMR
-     * as initiated, in progress, then complete.
-     */
-    private function reportOutcome(JourneyState $state, string $status): void
-    {
-        $session = $this->journeys->sessionUuid();
-        if ($session === null) {
-            return;
-        }
-
-        $this->reportInitiated($state);
-        $this->events->identityVerificationInProgress($session, [
-            'attempt' => $state->verificationAttempts,
-            'status' => $status,
-        ]);
-
-        if (in_array($status, self::FINAL_VERDICTS, true) && !$state->hasEmrEvent(self::COMPLETED_EVENT)) {
-            $this->events->identityVerificationCompleted($session, ['status' => $status]);
-            $state->recordEmrEvent(self::COMPLETED_EVENT);
         }
     }
 

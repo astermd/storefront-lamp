@@ -296,7 +296,6 @@ final class SessionResolver
         // answer behind spends a second provider check to re-derive one
         // already recorded (`[22.20]`).
         $fresh->verification = $state->verification;
-        $fresh->verificationAttempts = $state->verificationAttempts;
 
         // The opportunity is passed to the insert rather than left to the
         // save-back: adopt() fingerprints the state it is handed, so nothing

@@ -13,6 +13,7 @@ use AsterMD\Storefront\Support\AfterResponse;
 use AsterMD\Storefront\Support\Config;
 use AsterMD\Storefront\Tests\Support\CapturedLog;
 use AsterMD\Storefront\Tests\Support\FakeEmrHttpClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class EmrSessionEventGatewayTest extends TestCase
@@ -97,34 +98,48 @@ final class EmrSessionEventGatewayTest extends TestCase
         self::assertSame(['type' => 'product', 'path' => '/products/lab/'], $body['page']);
     }
 
-    /**
-     * The three verification steps each post their own event name; the start
-     * carries no meta, and the other two carry exactly the meta they were given.
-     */
-    public function testEachVerificationStepPostsItsOwnEvent(): void
+    /** The start of verification carries nothing but the session. */
+    public function testTheStartOfVerificationPostsTheSessionAlone(): void
     {
         $http = $this->http();
         $gateway = new EmrSessionEventGateway($this->clients(), (new CapturedLog())->log, $http);
 
         $gateway->identityVerificationInitiated('sess-1');
-        [$path, $initiated] = $this->lastEvent($http);
-        $gateway->identityVerificationInProgress('sess-1', ['attempt' => 2, 'status' => 'inconclusive']);
-        [, $inProgress] = $this->lastEvent($http);
-        $gateway->identityVerificationCompleted('sess-1', ['status' => 'passed']);
-        [, $completed] = $this->lastEvent($http);
 
+        [$path, $body] = $this->lastEvent($http);
         self::assertStringEndsWith('/v1/sales/session-events/create', $path);
-        self::assertSame(['session' => 'sess-1', 'event' => 'identity_verification_initiated'], $initiated);
-        self::assertSame([
-            'session' => 'sess-1',
-            'event' => 'identity_verification_inprogress',
-            'meta' => ['attempt' => 2, 'status' => 'inconclusive'],
-        ], $inProgress);
-        self::assertSame([
-            'session' => 'sess-1',
-            'event' => 'identity_verification_completed',
-            'meta' => ['status' => 'passed'],
-        ], $completed);
+        self::assertSame(['session' => 'sess-1', 'event' => 'identity_verification_initiated'], $body);
+    }
+
+    /**
+     * The EMR keeps one start per session and answers a repeat as success
+     * with nothing written: a 200 with null data, or a bodiless 304. Neither
+     * is a failure to log.
+     *
+     * @return iterable<string, array{0: int, 1: array<string, mixed>|string}>
+     */
+    public static function repeatAnswers(): iterable
+    {
+        yield 'already recorded' => [200, [
+            'success' => true,
+            'message' => 'Session event already recorded, nothing written',
+            'data' => null,
+        ]];
+        yield 'not modified' => [304, ''];
+    }
+
+    /** @param array<string, mixed>|string $body */
+    #[DataProvider('repeatAnswers')]
+    public function testARepeatedStartIsNotLoggedAsAFailure(int $status, array|string $body): void
+    {
+        $log = new CapturedLog();
+        $http = new FakeEmrHttpClient(self::TOKEN_ROUTE + ['/session-events/create' => [$status, $body]]);
+        $gateway = new EmrSessionEventGateway($this->clients(), $log->log, $http);
+
+        $gateway->identityVerificationInitiated('sess-1');
+
+        $this->lastEvent($http);
+        self::assertSame([], $log->lines());
     }
 
     /**
@@ -160,10 +175,8 @@ final class EmrSessionEventGatewayTest extends TestCase
 
         $gateway->pageView('sess-1', new PageView(PageType::Home, '/'));
         $gateway->identityVerificationInitiated('sess-1');
-        $gateway->identityVerificationInProgress('sess-1', ['attempt' => 1, 'status' => 'passed']);
-        $gateway->identityVerificationCompleted('sess-1', ['status' => 'passed']);
 
-        $order = ['page_view', 'identity_verification_initiated', 'identity_verification_inprogress', 'identity_verification_completed'];
+        $order = ['page_view', 'identity_verification_initiated'];
         self::assertSame([], $http->requests);
         self::assertSame($order, $after->queued());
 

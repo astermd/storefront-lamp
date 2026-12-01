@@ -126,14 +126,6 @@ final class PageViewMiddlewareTest extends TestCase
             public function identityVerificationInitiated(string $session): void
             {
             }
-
-            public function identityVerificationInProgress(string $session, array $meta = []): void
-            {
-            }
-
-            public function identityVerificationCompleted(string $session, array $meta = []): void
-            {
-            }
         };
 
         $response = $this->handle($this->middleware($throwing, log: $log), $this->page('/'));
