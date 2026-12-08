@@ -3,7 +3,7 @@
     "description": "AsterMD telehealth storefront theme — PHP, Slim and Twig on a LAMP stack",
     "homepage": "https://www.astermd.com/",
     "type": "project",
-    "version": "0.0.7",
+    "version": "0.0.8",
     "license": "MIT",
     "authors": [
         {

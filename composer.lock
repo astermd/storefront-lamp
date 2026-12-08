@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9f178ec2693353f9a454b9d8cd07e88b",
+    "content-hash": "b6c94e8265a0359c036df18e8da0d881",
     "packages": [
         {
             "name": "astermd/checkoutchamp-client",

@@ -6,7 +6,13 @@ must say the same thing. `bin/console --version` reads `composer.json`, so it is
 not a fourth copy to keep in step. An update is applied by copying files, so every entry
 names exactly which ones changed.
 
-## [Unreleased]
+## [0.0.8]
+
+Each deployment keeps its own upsells in a gitignored `config/upsells.php`,
+and an upsell shows its product's image without being told to. The checkout
+card fields format the expiry as it is typed, and a script error that kept
+the page from reporting shipping info is fixed. Identity verification starts
+under the sales API's new event name, and the Composer packages are current.
 
 ### `config/upsells.php` is per deployment and gitignored
 
