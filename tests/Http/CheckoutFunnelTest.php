@@ -33,6 +33,7 @@ use AsterMD\Storefront\Tests\Support\FakeEmrHttpClient;
 use AsterMD\Storefront\Tests\Support\FakeSessionGateway;
 use AsterMD\Storefront\Tests\Support\FakeVrioTransport;
 use AsterMD\Storefront\Tests\Support\TempDatabase;
+use AsterMD\Storefront\Upsell\Upsells;
 use DI\Container;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -801,6 +802,15 @@ final class CheckoutFunnelTest extends TestCase
                 new VrioApiFactory($transport),
                 $log,
                 shippingProfileId: 1,
+            ),
+            // No upsells, stated rather than read from `config/upsells.php`:
+            // that file is each deployment's own and gitignored, so whether
+            // this walk reaches the receipt straight from `/upsell/` would
+            // otherwise depend on whatever the machine running it configured.
+            Upsells::class => static fn (Container $c): Upsells => Upsells::fromConfig(
+                ['upsells' => []],
+                $c->get(ProductCatalog::class),
+                $c->get(OperatorLog::class),
             ),
             OrderBumps::class => static fn (Container $c): OrderBumps => OrderBumps::fromConfig(
                 $bumps,

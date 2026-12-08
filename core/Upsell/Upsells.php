@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace AsterMD\Storefront\Upsell;
 
+use AsterMD\Storefront\Catalog\CatalogBuilder;
 use AsterMD\Storefront\Domain\ProductCatalog;
 use AsterMD\Storefront\Support\OperatorLog;
 
@@ -41,7 +42,7 @@ final class Upsells
     ) {
     }
 
-    /** @param array<string, mixed> $config `config/upsells.php` */
+    /** @param array<string, mixed> $config `config/upsells.php`, the deployment's copy of `config/upsells.example.php` */
     public static function fromConfig(array $config, ProductCatalog $catalog, OperatorLog $log): self
     {
         $byKey = [];
@@ -151,7 +152,6 @@ final class Upsells
             $bullets[] = (string) $bullet;
         }
 
-        $image = $row['image'] ?? null;
         $name = (string) ($product['name'] ?? $slug);
 
         return new Upsell(
@@ -164,7 +164,7 @@ final class Upsells
             headline: self::text($row['headline'] ?? null) ?? $name,
             body: (string) ($row['body'] ?? ''),
             bullets: $bullets,
-            image: is_string($image) && $image !== '' ? $image : null,
+            image: self::imageFor($row, $product),
             // The mockup's own wording, defaulted here rather than in the
             // template so a configured upsell can override it.
             acceptLabel: self::text($row['accept_label'] ?? null) ?? 'Add to Order',
@@ -193,6 +193,36 @@ final class Upsells
     public function keys(): array
     {
         return array_map('strval', array_keys($this->byKey));
+    }
+
+    /**
+     * The configured image, or else the product's own catalog image.
+     *
+     * The fallback is the product image rather than nothing because the
+     * catalog's image is the product's picture as the EMR holds it, and an
+     * upsell configured with no image of its own is almost always one whose
+     * picture is simply that. The catalog placeholder is not a picture of
+     * anything, so it falls through to no image, which renders the page
+     * without an image column at all. `false` configured says the same thing
+     * on purpose, for an offer whose product picture is the wrong one to show.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $product
+     */
+    private static function imageFor(array $row, array $product): ?string
+    {
+        if (($row['image'] ?? null) === false) {
+            return null;
+        }
+
+        $configured = self::text($row['image'] ?? null);
+        if ($configured !== null) {
+            return $configured;
+        }
+
+        $catalog = self::text($product['image'] ?? null);
+
+        return $catalog === CatalogBuilder::PLACEHOLDER_IMAGE ? null : $catalog;
     }
 
     /**

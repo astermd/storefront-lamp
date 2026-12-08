@@ -8,6 +8,35 @@ names exactly which ones changed.
 
 ## [Unreleased]
 
+### `config/upsells.php` is per deployment and gitignored
+
+Upsells name catalog slugs, and the catalog is one channel's data, so the
+upsell file is no longer committed. The committed template is
+`config/upsells.example.php`. Copy it to `config/upsells.php` and configure
+the copy. Without a copy there are no upsells, as before.
+
+**Before updating a checkout that has configured upsells, copy
+`config/upsells.php` aside.** The update deletes the tracked file. Git deletes
+an unedited copy and refuses to update over an edited one. Put your copy back
+afterwards; git now ignores it.
+
+The Docker image leaves the file out. Mount it as `deploy/README.md` shows.
+
+- `config/upsells.example.php` (new; was `config/upsells.php`), `.gitignore`,
+  `.dockerignore`, `README.md`, `deploy/README.md`, `docs/ARCHITECTURE.md`,
+  `core/Upsell/Upsells.php` (comment), `theme/templates/pages/upsell.twig`
+  (comment), and tests
+
+### An upsell with no image of its own shows the product's image
+
+An upsell with no `image` in its configuration now shows the product's catalog
+image. A configured `image` still wins. `'image' => false` shows no image. The
+catalog placeholder is never shown as an upsell image, so a product with no
+picture still renders without an image column.
+
+- `core/Upsell/Upsells.php`, `core/Catalog/CatalogBuilder.php`
+  (`PLACEHOLDER_IMAGE` is public), `config/upsells.example.php`, and tests
+
 ### Checkout card fields
 
 The expiry field adds ` / ` once the month is complete, so typing `1234`

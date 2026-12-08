@@ -474,7 +474,8 @@ nested key `<y>` inside `x.php`.
 | `funnel.php` | client — the step table: which URL is which named step, and what it requires |
 | `routes.php` | client — the route table, returning a `function(App $app)` |
 | `verification.php` | client — identity-check placement, blocking, and which checks run |
-| `consent.php`, `cross-sells.php`, `upsells.php`, `payment.php`, `intake.php`, `retention.php`, `abandonment.php` | client |
+| `consent.php`, `cross-sells.php`, `payment.php`, `intake.php`, `retention.php`, `abandonment.php` | client |
+| `upsells.php` | **client, gitignored** — copied from the committed `upsells.example.php`. It names catalog slugs, which are one channel's data, so each deployment keeps its own copy; absent, there are no upsells |
 | `products.generated.php` | **machine** — overwritten wholesale by `theme:sync`; gitignored, since it is one channel's catalog rather than the theme's. `products.generated.example.php` is the committed shape |
 | `products.overrides.php` | **client** — never touched by a sync |
 | `channel.generated.php` | **machine**, merge-not-replace; gitignored, since it carries live provider credentials |

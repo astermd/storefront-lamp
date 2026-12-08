@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace AsterMD\Storefront\Tests\Upsell;
 
+use AsterMD\Storefront\Catalog\CatalogBuilder;
+use AsterMD\Storefront\Support\Config;
 use AsterMD\Storefront\Tests\Domain\FakeCatalog;
 use AsterMD\Storefront\Tests\Support\CapturedLog;
 use AsterMD\Storefront\Upsell\Upsells;
@@ -32,6 +34,9 @@ final class UpsellsTest extends TestCase
                 'name' => 'Wellness Pack',
                 'kind' => 'otc',
                 'price_cents' => 1299,
+                // Differs from the configured image, so the case that reads
+                // the configured one proves it outranks the catalog's.
+                'image' => '/assets/media/wellness-pack.jpeg',
                 'variants' => [
                     ['id' => 'wp-1m', 'name' => '1 month', 'price_cents' => 1299, 'provider' => ['offer_id' => '412', 'product_id' => '3600']],
                     ['id' => 'wp-3m', 'name' => '3 months', 'price_cents' => 3299, 'provider' => ['offer_id' => '413', 'product_id' => '3601']],
@@ -160,7 +165,7 @@ final class UpsellsTest extends TestCase
         self::assertSame('Wait! Your Exclusive Offer!', $upsell->eyebrow);
         self::assertSame('Optimize your daily routine.', $upsell->body);
         self::assertSame(['Immune Support', 'Energy Boost'], $upsell->bullets);
-        self::assertSame('/assets/img/upsell.png', $upsell->image);
+        self::assertSame('/assets/img/upsell.png', $upsell->image, 'the configured image wins over the catalog image');
         self::assertSame('412', $upsell->providerOffer, 'no variant named, so the first variant answers');
         self::assertSame('3600', $upsell->providerItem);
         self::assertSame('otc', $upsell->kind);
@@ -178,6 +183,59 @@ final class UpsellsTest extends TestCase
         self::assertNull($upsell->image);
         self::assertSame('Add to Order', $upsell->acceptLabel);
         self::assertSame('No Thanks', $upsell->declineLabel);
+    }
+
+    public function testAnUpsellWithNoConfiguredImageShowsTheProductsCatalogImage(): void
+    {
+        $upsell = $this->upsells(['upsells' => [
+            'wellness-pack' => ['slug' => 'wellness-pack', 'offer_after' => ['semaglutide']],
+        ]])->resolve('wellness-pack');
+
+        self::assertNotNull($upsell);
+        self::assertSame('/assets/media/wellness-pack.jpeg', $upsell->image);
+    }
+
+    public function testABlankConfiguredImageStillFallsBackToTheCatalogImage(): void
+    {
+        $upsell = $this->upsells(['upsells' => [
+            'wellness-pack' => ['slug' => 'wellness-pack', 'offer_after' => ['semaglutide'], 'image' => '  '],
+        ]])->resolve('wellness-pack');
+
+        self::assertNotNull($upsell);
+        self::assertSame('/assets/media/wellness-pack.jpeg', $upsell->image);
+    }
+
+    public function testAnImageConfiguredAsFalseShowsNoImageEvenWithACatalogOne(): void
+    {
+        $upsell = $this->upsells(['upsells' => [
+            'wellness-pack' => ['slug' => 'wellness-pack', 'offer_after' => ['semaglutide'], 'image' => false],
+        ]])->resolve('wellness-pack');
+
+        self::assertNotNull($upsell);
+        self::assertNull($upsell->image);
+    }
+
+    public function testACatalogPlaceholderIsNotShownAsTheUpsellImage(): void
+    {
+        // The placeholder is what the catalog writes for a product with no
+        // imagery of its own; as an offer image it would fill 38% of the page
+        // with a generic graphic, which is worse than the page without one.
+        $upsells = Upsells::fromConfig(
+            ['upsells' => ['plain' => ['slug' => 'plain', 'offer_after' => ['semaglutide']]]],
+            new FakeCatalog(['plain' => [
+                'slug' => 'plain',
+                'name' => 'Plain',
+                'kind' => 'otc',
+                'price_cents' => 200,
+                'image' => CatalogBuilder::PLACEHOLDER_IMAGE,
+            ]]),
+            (new CapturedLog())->log,
+        );
+
+        $upsell = $upsells->resolve('plain');
+
+        self::assertNotNull($upsell);
+        self::assertNull($upsell->image);
     }
 
     public function testTheConfiguredLabelsWinOverTheMockupsDefaults(): void
@@ -245,14 +303,35 @@ final class UpsellsTest extends TestCase
         self::assertSame(['wellness-pack', 'sleep-kit', 'ghost'], $this->upsells()->keys());
     }
 
-    public function testTheShippedConfigurationOffersNothing(): void
+    public function testTheShippedTemplateOffersNothing(): void
     {
-        // Ships empty on purpose: no synced variant carries a provider
-        // mapping, so nothing here could be charged for even if it were
-        // offered.
-        $config = require __DIR__ . '/../../config/upsells.php';
+        // The template is empty on purpose: an upsell names catalog slugs, and
+        // no catalog ships with the repository.
+        $config = require __DIR__ . '/../../config/upsells.example.php';
 
         self::assertSame([], $config['upsells']);
         self::assertSame([], $this->upsells($config)->keys());
+    }
+
+    public function testADeploymentWithNoUpsellsFileHasNoUpsells(): void
+    {
+        // `config/upsells.php` is gitignored, so a fresh clone has only the
+        // template. The template is loaded under its own key, so it must not
+        // be what answers for `upsells`, and the absence must read as empty
+        // rather than as an error.
+        $dir = sys_get_temp_dir() . '/upsells-config-' . bin2hex(random_bytes(6));
+        mkdir($dir);
+        copy(__DIR__ . '/../../config/upsells.example.php', $dir . '/upsells.example.php');
+
+        try {
+            $config = Config::load($dir);
+
+            self::assertArrayHasKey('upsells.example', $config->all(), 'the template is loaded, so this proves it is not what answers');
+            self::assertSame([], $config->get('upsells', []));
+            self::assertSame([], $this->upsells((array) $config->get('upsells', []))->keys());
+        } finally {
+            unlink($dir . '/upsells.example.php');
+            rmdir($dir);
+        }
     }
 }

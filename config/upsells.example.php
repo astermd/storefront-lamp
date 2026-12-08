@@ -5,6 +5,18 @@
  * placing its own separate order against the instrument the provider already
  * holds.
  *
+ * **This is the template, not the live file.** Copy it to `config/upsells.php`
+ * and configure the copy:
+ *
+ *     cp config/upsells.example.php config/upsells.php
+ *
+ * `config/upsells.php` is gitignored, like the synced catalog it names
+ * products from: an upsell refers to catalog slugs, and those belong to one
+ * channel, so each deployment keeps its own copy and no commit or update can
+ * overwrite it. With no `config/upsells.php` there are no upsells, and the
+ * buyer goes from checkout straight to the receipt. This template is loaded
+ * too, under its own key, and offers nothing.
+ *
  * These are not the checkout order bumps in `cross-sells.php`. A bump is
  * accepted before submission and rides along on the main order, so declining
  * one costs nothing and there is no second charge. An upsell is charged
@@ -28,11 +40,10 @@
  * queue advances. `bin/console config:validate` is what catches a
  * misconfiguration loudly, before a buyer meets it.
  *
- * Ships empty, for the same reason `cross-sells.php` does: every product in
- * the current channel's catalog is a prescription and none of the synced
- * variants carries a provider mapping — so nothing here could be charged for
- * even if it were offered.
- * Populate it when the catalog has something to sell after the fact.
+ * The template is empty because an upsell is only valid against a catalog
+ * that holds the product with a provider mapping, and no catalog ships with
+ * this repository. Populate your copy when your catalog has something to sell
+ * after the fact.
  *
  * A worked example, which `config:validate` would accept once the catalog held
  * a `daily-wellness-pack` with a provider mapping:
@@ -49,7 +60,7 @@
  *             'Energy Boost without the midday crash',
  *             'Personalized for your unique health profile',
  *         ],
- *         'image'                => '/assets/img/upsell.png',
+ *         'image'                => '/assets/img/upsell.png',  // omit for the product's catalog image; false for none
  *         'price_cents_override' => 899,                      // null keeps the catalog price
  *         'accept_label'         => 'Add to Order',
  *         'decline_label'        => 'No Thanks',
