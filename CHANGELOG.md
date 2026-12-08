@@ -8,6 +8,23 @@ names exactly which ones changed.
 
 ## [Unreleased]
 
+### Checkout card fields
+
+The expiry field adds ` / ` once the month is complete, so typing `1234`
+gives `12 / 34`. A first digit from 2 to 9 is read as a one-digit month
+(`5` gives `05 / `). Backspace removes the separator. A pasted or autofilled
+`12/2034` becomes `12 / 34`.
+
+The card number is grouped when a key is released rather than on every
+keystroke, so the field's value is not rewritten while a key is held. A
+pasted or autofilled number is still grouped at once.
+
+**Fixed:** `checkout.js` threw `form is not defined` on every checkout page.
+The billing-name block still worked, but `added_shipping_info` was never
+reported from the page. The submit still reported it.
+
+- `theme/js/checkout.js`, `public/assets/build/`
+
 ### Identity verification start renamed
 
 The sales API renamed `begin_identity_verification` to
