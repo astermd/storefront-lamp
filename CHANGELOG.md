@@ -54,6 +54,18 @@ reported from the page. The submit still reported it.
 
 - `theme/js/checkout.js`, `public/assets/build/`
 
+### Dependencies updated
+
+`stripe/stripe-php` moves to 23.1. Its breaking changes do not reach the
+storefront: it does not use `Stripe::setAccountId()` or PHP serialization of
+Stripe objects. The adapter pins its own Stripe API version, so the library's
+new default version is not the one requests are sent with.
+`astermd/checkoutchamp-client` moves to 0.0.3 and `astermd/vrio-client` to
+0.0.2, both documentation and metadata only. Slim, Symfony Console, Twig,
+phpdotenv and PHPUnit take their minor releases. Run `composer install`.
+
+- `composer.json`, `composer.lock`
+
 ### Identity verification start renamed
 
 The sales API renamed `begin_identity_verification` to
