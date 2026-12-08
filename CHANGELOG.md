@@ -6,7 +6,71 @@ must say the same thing. `bin/console --version` reads `composer.json`, so it is
 not a fourth copy to keep in step. An update is applied by copying files, so every entry
 names exactly which ones changed.
 
-## [Unreleased]
+## [0.0.8]
+
+Each deployment keeps its own upsells in a gitignored `config/upsells.php`,
+and an upsell shows its product's image without being told to. The checkout
+card fields format the expiry as it is typed, and a script error that kept
+the page from reporting shipping info is fixed. Identity verification starts
+under the sales API's new event name, and the Composer packages are current.
+
+### `config/upsells.php` is per deployment and gitignored
+
+Upsells name catalog slugs, and the catalog is one channel's data, so the
+upsell file is no longer committed. The committed template is
+`config/upsells.example.php`. Copy it to `config/upsells.php` and configure
+the copy. Without a copy there are no upsells, as before.
+
+**Before updating a checkout that has configured upsells, copy
+`config/upsells.php` aside.** The update deletes the tracked file. Git deletes
+an unedited copy and refuses to update over an edited one. Put your copy back
+afterwards; git now ignores it.
+
+The Docker image leaves the file out. Mount it as `deploy/README.md` shows.
+
+- `config/upsells.example.php` (new; was `config/upsells.php`), `.gitignore`,
+  `.dockerignore`, `README.md`, `deploy/README.md`, `docs/ARCHITECTURE.md`,
+  `core/Upsell/Upsells.php` (comment), `theme/templates/pages/upsell.twig`
+  (comment), and tests
+
+### An upsell with no image of its own shows the product's image
+
+An upsell with no `image` in its configuration now shows the product's catalog
+image. A configured `image` still wins. `'image' => false` shows no image. The
+catalog placeholder is never shown as an upsell image, so a product with no
+picture still renders without an image column.
+
+- `core/Upsell/Upsells.php`, `core/Catalog/CatalogBuilder.php`
+  (`PLACEHOLDER_IMAGE` is public), `config/upsells.example.php`, and tests
+
+### Checkout card fields
+
+The expiry field adds ` / ` once the month is complete, so typing `1234`
+gives `12 / 34`. A first digit from 2 to 9 is read as a one-digit month
+(`5` gives `05 / `). Backspace removes the separator. A pasted or autofilled
+`12/2034` becomes `12 / 34`.
+
+The card number is grouped when a key is released rather than on every
+keystroke, so the field's value is not rewritten while a key is held. A
+pasted or autofilled number is still grouped at once.
+
+**Fixed:** `checkout.js` threw `form is not defined` on every checkout page.
+The billing-name block still worked, but `added_shipping_info` was never
+reported from the page. The submit still reported it.
+
+- `theme/js/checkout.js`, `public/assets/build/`
+
+### Dependencies updated
+
+`stripe/stripe-php` moves to 23.1. Its breaking changes do not reach the
+storefront: it does not use `Stripe::setAccountId()` or PHP serialization of
+Stripe objects. The adapter pins its own Stripe API version, so the library's
+new default version is not the one requests are sent with.
+`astermd/checkoutchamp-client` moves to 0.0.3 and `astermd/vrio-client` to
+0.0.2, both documentation and metadata only. Slim, Symfony Console, Twig,
+phpdotenv and PHPUnit take their minor releases. Run `composer install`.
+
+- `composer.json`, `composer.lock`
 
 ### Identity verification start renamed
 

@@ -45,8 +45,8 @@ use Slim\Psr7\Factory\ServerRequestFactory;
  * badly.
  *
  * {@see CheckoutFunnelTest} walks the same funnel with no upsell configured, so
- * its walk stops the moment the order is placed: `config/upsells.php` ships
- * empty, the queue built at checkout is empty, and `/upsell/` redirects
+ * its walk stops the moment the order is placed: it configures no upsells,
+ * the queue built at checkout is empty, and `/upsell/` redirects
  * straight to the receipt (`[16.6]`). This file configures a layer with two
  * offers in it and walks the part that only exists once one is configured — the
  * queue built at checkout from what was bought, the offer, the charge against

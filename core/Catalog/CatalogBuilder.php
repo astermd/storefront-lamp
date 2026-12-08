@@ -24,7 +24,7 @@ use AsterMD\Storefront\Payment\SettlementMode;
  */
 final class CatalogBuilder
 {
-    private const string PLACEHOLDER_IMAGE = '/assets/img/product-placeholder.svg';
+    public const string PLACEHOLDER_IMAGE = '/assets/img/product-placeholder.svg';
 
     private const string PRICE_UNIT = '/ month';
 

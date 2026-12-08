@@ -146,9 +146,9 @@ final class FunnelPagesTest extends TestCase
     /**
      * An upsell layer with one offer in it.
      *
-     * The shipped `config/upsells.php` is deliberately empty — every product in
-     * this channel is a prescription and an order carries at most one — so a
-     * case that wants to see the offer page has to configure one. It names a
+     * The upsell template ships empty and each deployment's own
+     * `config/upsells.php` is gitignored, so a case that wants to see the
+     * offer page has to configure one. It names a
      * real catalog product, because an offer whose product cannot be resolved
      * is skipped rather than shown.
      */

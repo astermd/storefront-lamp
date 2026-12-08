@@ -5,6 +5,7 @@
 .env
 /config/channel.generated.php
 /config/products.generated.php
+/config/upsells.php
 public/assets/media/
 
 # Runtime state lives on the storage volume.

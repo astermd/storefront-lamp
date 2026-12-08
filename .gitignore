@@ -8,6 +8,11 @@
 /config/channel.generated.php
 /config/products.generated.php
 
+# Each deployment's own post-purchase upsells, copied from
+# `config/upsells.example.php`. They name catalog slugs, which are one
+# channel's data, so the copy is never committed and never overwritten.
+/config/upsells.php
+
 # Runtime state: database, logs, sessions, caches, the dev-server pid.
 # Created on demand, so a fresh clone needs no placeholder here.
 storage/

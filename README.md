@@ -143,7 +143,7 @@ Every file in `config/` becomes a top-level key. `config/app.php` is `app.*`,
 | `payment.php` | shipping profile id, currency, rate limits, stale-attempt window |
 | `consent.php` | the consent controls shown at checkout, their wording, which of them block an order, and which are sent to the buyer's lead on the AsterMD platform (`emr_field`) |
 | `cross-sells.php` | checkout order bumps — accepted *before* submission, ride along on the main order |
-| `upsells.php` | post-purchase upsells — charged *separately* after the first order settles |
+| `upsells.php` | **yours, gitignored.** Post-purchase upsells — charged *separately* after the first order settles. Copy `upsells.example.php` to create it; with no copy there are no upsells. It names catalog slugs, so each deployment keeps its own. |
 | `abandonment.php` | when a stopped journey counts as abandoned, and how far back a sweep looks |
 | `retention.php` | how long each category of data is kept, and what a deletion request can actually reach |
 | `products.generated.php` | **machine-written, gitignored.** The catalog, as synced from the sales channel on the AsterMD platform — one deployment's products, prices and provider identifiers. `products.generated.example.php` is the committed shape reference; a clone renders that placeholder catalog until you sync. |
