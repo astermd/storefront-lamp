@@ -110,6 +110,33 @@ final class OperatorLog
     }
 
     /**
+     * Appends a titled, human-readable block, for a request body an operator
+     * wants to read whole rather than as one JSON line:
+     *
+     *     ---- /treatments/sync ---
+     *     { ...the body, indented... }
+     *     ---- /treatments/sync xxx
+     *
+     * The body passes through the same two defences as every other line
+     * ({@see self::write()}), so a block is no way round the redaction list.
+     * The `User-Agent` and buyer contact are the sort of thing it removes.
+     *
+     * @param array<string, mixed> $body
+     */
+    public function block(string $title, array $body): void
+    {
+        $safe = $this->correlated(CardScrubber::scrubArray(self::redact($body)));
+        $json = json_encode($safe, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRETTY_PRINT)
+            ?: '{"error":"body could not be encoded"}';
+
+        @file_put_contents(
+            $this->logFile,
+            sprintf("---- %s ---\n%s\n---- %s xxx\n", $title, $json, $title),
+            FILE_APPEND,
+        );
+    }
+
+    /**
      * Replaces the value of every redacted key with a marker, recursing into
      * nested arrays. Keys are compared lowercased so `Email`, `EMAIL` and
      * `email` are all caught.

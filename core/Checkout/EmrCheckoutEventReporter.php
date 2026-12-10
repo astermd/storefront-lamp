@@ -356,14 +356,31 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
             return;
         }
 
+        $userAgent = $this->userAgentFor($orderReferences);
+        $utmSource = ($this->utmSource)();
+        $paymentBlock = $payment?->toArray();
+        $verification = $this->verificationBlock();
+
+        // The body the SDK is about to POST, in the order it assembles it
+        // (vendor/astermd/sdk Treatments::sync): the one place the request
+        // itself can be read when the EMR's answer does not explain itself.
+        $this->log->block('/treatments/sync', array_filter([
+            'session_id' => $sessionUuid,
+            'order_ids' => $orderReferences,
+            'utm_source' => $utmSource,
+            'payment' => $paymentBlock,
+            'verification' => $verification,
+            'headers' => ['User-Agent' => $userAgent],
+        ], static fn (mixed $v): bool => $v !== null));
+
         try {
             $response = $this->client()->treatments()->sync(
                 $sessionUuid,
                 $orderReferences,
-                $this->userAgentFor($orderReferences),
-                ($this->utmSource)(),
-                $payment?->toArray(),
-                $this->verificationBlock(),
+                $userAgent,
+                $utmSource,
+                $paymentBlock,
+                $verification,
             );
         } catch (\Throwable $e) {
             $this->log->warning('checkout.treatment_sync_failed', [

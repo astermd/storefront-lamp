@@ -16,4 +16,22 @@ final class OrderLineTest extends TestCase
         self::assertSame('rx', $rx->kind);
         self::assertSame('otc', (new OrderLine('mask', 'Sleeping Mask', null, null, 0, 1))->kind);
     }
+
+    public function testAPricedLineWithNoProviderMappingIsNotChargeableToACrm(): void
+    {
+        $line = new OrderLine('saridon', 'Saridon', null, null, 5000, 1, emrProductId: 'p1', emrVariantId: 'v1');
+
+        self::assertFalse($line->isChargeable());
+    }
+
+    public function testALineTheProviderNamesByEmrIdsIsChargeableWithoutAProviderMapping(): void
+    {
+        $line = new OrderLine('saridon', 'Saridon', null, null, 5000, 1, emrProductId: 'p1', emrVariantId: 'v1', namedByEmr: true);
+        $onPlan = new OrderLine('saridon', 'Saridon', null, null, 5000, 1, planId: 'plan1', namedByEmr: true);
+        $noIds = new OrderLine('saridon', 'Saridon', null, null, 5000, 1, namedByEmr: true);
+
+        self::assertTrue($line->isChargeable());
+        self::assertTrue($onPlan->isChargeable());
+        self::assertFalse($noIds->isChargeable(), 'with no EMR ids there is nothing to name the line by');
+    }
 }

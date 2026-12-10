@@ -58,6 +58,12 @@ namespace AsterMD\Storefront\Payment;
  * declares it false has its challenge stop the checkout instead, which is what
  * every adapter did before the round trip existed -- so it defaults to false.
  *
+ * `$namesLinesByEmrIds` says the provider identifies a line by the EMR's own
+ * product and variant ids (or plan) rather than by an offer and product id the
+ * channel mapped for it. Stripe is one: its PaymentIntent is read back by the
+ * EMR, so a variant with no `provider` mapping is still sold. A CRM cannot
+ * place such a line at all, so it defaults to false.
+ *
  * `$requotesPromotionAtPayment` says the provider is told the amount to take
  * rather than the discount code, so nothing after the buyer pays prices the
  * code again: the checkout quotes it once more as it submits and charges what
@@ -106,6 +112,7 @@ final class AdapterCapabilities
         public readonly array $clientConfig = [],
         public readonly bool $supportsClientAction = false,
         public readonly bool $requotesPromotionAtPayment = false,
+        public readonly bool $namesLinesByEmrIds = false,
     ) {
     }
 

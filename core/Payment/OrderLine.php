@@ -32,6 +32,8 @@ final class OrderLine
      *                              than by its own identifiers.
      * @param ?string $planId       the EMR subscription plan the line is sold on, when it is sold on
      *                              one; such a line is named by the plan alone
+     * @param bool $namedByEmr      the provider identifies the line by the EMR ids above, so a missing
+     *                              offer and product mapping does not make it unsellable
      */
     public function __construct(
         public readonly string $slug,
@@ -44,6 +46,7 @@ final class OrderLine
         public readonly ?string $emrProductId = null,
         public readonly ?string $emrVariantId = null,
         public readonly ?string $planId = null,
+        public readonly bool $namedByEmr = false,
     ) {
     }
 
@@ -60,6 +63,12 @@ final class OrderLine
     /** Whether the provider can be told about this line at all. */
     public function isChargeable(): bool
     {
+        if ($this->namedByEmr) {
+            return ($this->planId !== null && $this->planId !== '')
+                || ($this->emrProductId !== null && $this->emrProductId !== ''
+                    && $this->emrVariantId !== null && $this->emrVariantId !== '');
+        }
+
         return $this->providerOffer !== null && $this->providerOffer !== ''
             && $this->providerItem !== null && $this->providerItem !== '';
     }

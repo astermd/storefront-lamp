@@ -88,6 +88,12 @@ final class StripeAdapter implements PaymentAdapter
         private readonly CouponGateway $coupons,
         private readonly string $channelId,
         private readonly string $returnUrl,
+        /**
+         * A file of its own for what Stripe answered, so "did the payment reach
+         * Stripe, and what did it say" is one `tail` rather than a search through
+         * the operator log. Null keeps the adapter silent here, as it was.
+         */
+        private readonly ?OperatorLog $trail = null,
     ) {
     }
 
@@ -112,6 +118,7 @@ final class StripeAdapter implements PaymentAdapter
             ],
             supportsClientAction: true,
             requotesPromotionAtPayment: true,
+            namesLinesByEmrIds: true,
         );
     }
 
@@ -119,6 +126,7 @@ final class StripeAdapter implements PaymentAdapter
     {
         if ($order->chargeableLines() === []) {
             $this->log->error('payment.no_chargeable_lines', ['anchor' => $order->anchorSlug]);
+            $this->trail?->error('stripe.place_refused', ['reason' => 'no_chargeable_lines', 'anchor' => $order->anchorSlug]);
 
             return PlacementOutcome::declined(null, StripeOutcome::GENERIC_DECLINE, 'no_chargeable_lines');
         }
@@ -126,6 +134,7 @@ final class StripeAdapter implements PaymentAdapter
         $payment = StripePayload::paymentFor($credential);
         if ($payment === []) {
             $this->log->error('payment.credential_unusable', ['kind' => $credential->kind, 'anchor' => $order->anchorSlug]);
+            $this->trail?->error('stripe.place_refused', ['reason' => 'credential_unusable', 'kind' => $credential->kind, 'anchor' => $order->anchorSlug]);
 
             return PlacementOutcome::declined(null, StripeOutcome::GENERIC_DECLINE, 'credential_unusable');
         }
@@ -135,12 +144,14 @@ final class StripeAdapter implements PaymentAdapter
         $lineItems = StripePayload::lineItemsMetadata($order);
         if ($lineItems === null) {
             $this->log->error('payment.line_unmapped', ['anchor' => $order->anchorSlug]);
+            $this->trail?->error('stripe.place_refused', ['reason' => 'line_unmapped', 'anchor' => $order->anchorSlug, 'hint' => 'a line has no valid EMR product/variant/plan id']);
 
             return PlacementOutcome::declined(null, StripeOutcome::GENERIC_DECLINE, 'line_unmapped');
         }
 
         if (strlen($lineItems) > StripePayload::METADATA_VALUE_MAX_LENGTH) {
             $this->log->error('payment.too_many_lines', ['anchor' => $order->anchorSlug, 'lines' => count($order->lines)]);
+            $this->trail?->error('stripe.place_refused', ['reason' => 'too_many_lines', 'anchor' => $order->anchorSlug]);
 
             return PlacementOutcome::declined(null, StripeOutcome::GENERIC_DECLINE, 'too_many_lines');
         }
@@ -167,11 +178,28 @@ final class StripeAdapter implements PaymentAdapter
                 $customerId = $this->customerFor($stripe, $order, $idempotencyKey);
             }
 
+            $params = StripePayload::forOrder($order, $payment, $customerId, $lineItems, $settlement, $this->channelId, $this->returnUrl);
+
+            // What was sent, by shape only: the body carries the buyer's name,
+            // address and email, and none of it is needed to read a failure.
+            $this->trail?->info('stripe.payment_intent.request', [
+                'anchor' => $order->anchorSlug,
+                'amount_cents' => $params['amount'] ?? null,
+                'currency' => $params['currency'] ?? null,
+                'capture_method' => $params['capture_method'] ?? null,
+                'stripe_customer' => $customerId,
+                'lines' => count($order->lines),
+                'settlement' => $settlement->name,
+                'api_base' => $this->credentials->apiBase,
+            ]);
+
             $paymentIntent = $stripe->paymentIntents->create(
-                StripePayload::forOrder($order, $payment, $customerId, $lineItems, $settlement, $this->channelId, $this->returnUrl),
+                $params,
                 ['idempotency_key' => $idempotencyKey . ':payment_intent'],
             );
         } catch (CardException $e) {
+            $this->trail?->warning('stripe.payment_intent.card_error', self::errorContext($e) + ['anchor' => $order->anchorSlug]);
+
             // A refused card: Stripe created the PaymentIntent and failed it,
             // so the reference is recorded against the decline (`[13.26]`).
             $outcome = StripeOutcome::fromCardError(
@@ -191,6 +219,13 @@ final class StripeAdapter implements PaymentAdapter
         }
 
         $outcome = StripeOutcome::from($paymentIntent->toArray(), $order->totalCents);
+
+        $this->trail?->info('stripe.payment_intent.response', self::intentContext($paymentIntent->toArray()) + [
+            'anchor' => $order->anchorSlug,
+            'expected_cents' => $order->totalCents,
+            'outcome' => $outcome->state,
+            'raw_status' => $outcome->rawStatus,
+        ]);
 
         if (!$outcome->isPlaced()) {
             $this->log->warning('payment.not_placed', [
@@ -241,6 +276,7 @@ final class StripeAdapter implements PaymentAdapter
             $paymentIntent = $this->apiFactory->create($this->credentials)
                 ->paymentIntents->retrieve($reference, ['expand' => ['payment_method']]);
         } catch (\Throwable $e) {
+            $this->trail?->error('stripe.payment_intent.retrieve_failed', ['reference' => $reference] + self::errorContext($e));
             // Unanswered is not "declined": the buyer may have just verified a
             // payment that went through. Still pending, with nothing to run,
             // is the honest answer -- the confirm step asks again.
@@ -248,6 +284,8 @@ final class StripeAdapter implements PaymentAdapter
 
             return PlacementOutcome::pendingAction($reference, '', 'resume_unanswered');
         }
+
+        $this->trail?->info('stripe.payment_intent.resumed', self::intentContext($paymentIntent->toArray()));
 
         return StripeOutcome::from($paymentIntent->toArray());
     }
@@ -378,6 +416,7 @@ final class StripeAdapter implements PaymentAdapter
      */
     private function unanswered(\Throwable $e): PlacementOutcome
     {
+        $this->trail?->error('stripe.payment_intent.error', self::errorContext($e));
         $this->log->error('payment.place_threw', [
             'exception' => $e::class,
             'status' => $e instanceof ApiErrorException ? $e->getHttpStatus() : null,
@@ -393,6 +432,65 @@ final class StripeAdapter implements PaymentAdapter
         }
 
         return PlacementOutcome::declined(null, StripeOutcome::GENERIC_DECLINE, 'exception');
+    }
+
+    /**
+     * What an error says, for the Stripe trail: Stripe's own code, decline code,
+     * parameter and request id, which is what its support and dashboard search by.
+     * The message is scrubbed for card numbers on the way in.
+     *
+     * @return array<string, mixed>
+     */
+    private static function errorContext(\Throwable $e): array
+    {
+        $context = [
+            'exception' => $e::class,
+            'message' => CardScrubber::scrub($e->getMessage()),
+        ];
+
+        if ($e instanceof ApiErrorException) {
+            $context += [
+                'http_status' => $e->getHttpStatus(),
+                'stripe_code' => $e->getStripeCode(),
+                'request_id' => $e->getRequestId(),
+                'error_type' => $e->getError()?->type,
+                'param' => $e->getError()?->param,
+                'payment_intent' => self::idOf($e->getError()?->payment_intent ?? null),
+            ];
+        }
+
+        if ($e instanceof CardException) {
+            $context['decline_code'] = $e->getDeclineCode();
+        }
+
+        return $context;
+    }
+
+    /**
+     * The fields of a PaymentIntent worth reading back: ids, amounts and
+     * statuses. Never `client_secret`, never the payment method or the buyer.
+     *
+     * @param array<string, mixed> $intent
+     *
+     * @return array<string, mixed>
+     */
+    private static function intentContext(array $intent): array
+    {
+        $error = is_array($intent['last_payment_error'] ?? null) ? $intent['last_payment_error'] : [];
+
+        return [
+            'payment_intent' => $intent['id'] ?? null,
+            'status' => $intent['status'] ?? null,
+            'amount_cents' => $intent['amount'] ?? null,
+            'amount_received_cents' => $intent['amount_received'] ?? null,
+            'currency' => $intent['currency'] ?? null,
+            'capture_method' => $intent['capture_method'] ?? null,
+            'latest_charge' => is_string($intent['latest_charge'] ?? null) ? $intent['latest_charge'] : null,
+            'next_action' => is_array($intent['next_action'] ?? null) ? ($intent['next_action']['type'] ?? null) : null,
+            'error_code' => $error['code'] ?? null,
+            'decline_code' => $error['decline_code'] ?? null,
+            'error_message' => isset($error['message']) ? CardScrubber::scrub((string) $error['message']) : null,
+        ];
     }
 
     /**

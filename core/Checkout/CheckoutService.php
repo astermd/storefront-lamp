@@ -1633,6 +1633,7 @@ final class CheckoutService
                 // when the variant is sold on one -- the same plan the line's
                 // price came from.
                 planId: self::text(VariantPlans::chosen($variant, $line->planId)['id'] ?? null),
+                namedByEmr: $this->adapter->capabilities()->namesLinesByEmrIds,
             );
         }
 
