@@ -65,6 +65,34 @@ final class StripeAdapterTest extends TestCase
         );
     }
 
+    public function testThePaymentTrailRecordsWhatStripeAnsweredWithoutTheSecretKeyOrBuyer(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'stripe-trail');
+        $adapter = new StripeAdapter(
+            new StripeCredentials('sk_test_secret', 'pk_test_publishable'),
+            new StripeApiFactory($this->transport),
+            (new CapturedLog())->log,
+            new NullCouponGateway(),
+            self::CHANNEL,
+            'https://shop.example.com/checkout/confirm/',
+            new \AsterMD\Storefront\Support\OperatorLog($file),
+        );
+
+        $this->queueNoCustomer();
+        $this->transport->queue(200, self::paymentIntent('succeeded', 12000));
+
+        $adapter->place($this->envelope(), PaymentCredential::token('ctoken_1Abc'));
+
+        $trail = (string) file_get_contents($file);
+        @unlink($file);
+
+        self::assertStringContainsString('stripe.payment_intent.request', $trail);
+        self::assertStringContainsString('stripe.payment_intent.response', $trail);
+        self::assertStringContainsString('pi_3QxSemaA1b2C3d4E', $trail);
+        self::assertStringNotContainsString('sk_test_secret', $trail);
+        self::assertStringNotContainsString('ctoken_1Abc', $trail);
+    }
+
     /** @param list<OrderLine>|null $lines */
     private function envelope(
         ?array $lines = null,

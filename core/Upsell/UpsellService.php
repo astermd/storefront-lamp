@@ -822,6 +822,7 @@ final class UpsellService
             kind: $upsell->kind,
             emrProductId: $upsell->emrProductId,
             emrVariantId: $upsell->emrVariantId,
+            namedByEmr: $this->adapter->capabilities()->namesLinesByEmrIds,
         );
 
         return new OrderEnvelope(
