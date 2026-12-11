@@ -473,19 +473,19 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
             : null;
     }
 
-    public function upsellOffered(?string $sessionUuid, string $slug, string $name): void
+    public function upsellOffered(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
-        $this->upsellEvent($sessionUuid, 'offered', CheckoutEvent::UpsellOffered, $slug, $name);
+        $this->upsellEvent($sessionUuid, 'offered', CheckoutEvent::UpsellOffered, $slug, $name, $productId);
     }
 
-    public function upsellAccepted(?string $sessionUuid, string $slug, string $name): void
+    public function upsellAccepted(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
-        $this->upsellEvent($sessionUuid, 'accepted', CheckoutEvent::UpsellAccepted, $slug, $name);
+        $this->upsellEvent($sessionUuid, 'accepted', CheckoutEvent::UpsellAccepted, $slug, $name, $productId);
     }
 
-    public function upsellDeclined(?string $sessionUuid, string $slug, string $name): void
+    public function upsellDeclined(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
-        $this->upsellEvent($sessionUuid, 'declined', CheckoutEvent::UpsellDeclined, $slug, $name);
+        $this->upsellEvent($sessionUuid, 'declined', CheckoutEvent::UpsellDeclined, $slug, $name, $productId);
     }
 
     /**
@@ -588,8 +588,16 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
      * the request. The name is not passed at all, and the slug arrives as the
      * opaque reference {@see EventRepository::productReferences()} substitutes
      * for it, which is still enough to ask which offers were declined.
+     *
+     * **The EMR's `product_id` is its own product id, never the slug.** The
+     * EMR reads the field as an object id and refuses the whole update for
+     * anything else, so a slug there costs the event outright -- and with it
+     * the record the EMR uses to tell an upsell's order apart from another
+     * product mapped to the same provider offer. Only a 24-hex id is sent, for
+     * {@see self::detailPayload()}'s reason; without one the event still goes,
+     * carrying the name alone.
      */
-    private function upsellEvent(?string $sessionUuid, string $outcome, CheckoutEvent $event, string $slug, string $name): void
+    private function upsellEvent(?string $sessionUuid, string $outcome, CheckoutEvent $event, string $slug, string $name, ?string $productId): void
     {
         $this->record($sessionUuid, 'checkout.upsell_' . $outcome, [
             'slug' => $slug,
@@ -599,11 +607,14 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
             return;
         }
 
-        $this->send($sessionUuid, $event->value, static function (AsterMDClient $client) use ($sessionUuid, $event, $slug, $name): void {
-            $client->checkoutEvents()->update($sessionUuid, $event, [
-                'product_id' => $slug,
-                'product_name' => $name,
-            ]);
+        $payload = ['product_name' => $name];
+
+        if ($productId !== null && preg_match('/^[a-f\d]{24}$/i', $productId) === 1) {
+            $payload['product_id'] = $productId;
+        }
+
+        $this->send($sessionUuid, $event->value, static function (AsterMDClient $client) use ($sessionUuid, $event, $payload): void {
+            $client->checkoutEvents()->update($sessionUuid, $event, $payload);
         });
     }
 

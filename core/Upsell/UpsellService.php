@@ -185,7 +185,7 @@ final class UpsellService
 
         if (!isset($state->upsellOutcomes[$upsell->key])) {
             $state->upsellOutcomes[$upsell->key] = JourneyState::UPSELL_OFFERED;
-            $this->events->upsellOffered($this->journeys->sessionUuid(), $upsell->slug, $upsell->name);
+            $this->events->upsellOffered($this->journeys->sessionUuid(), $upsell->slug, $upsell->name, $upsell->emrProductId);
         }
 
         // The figure the buyer is about to be shown is the figure they may be
@@ -514,7 +514,7 @@ final class UpsellService
         $this->guard->run(
             'report_upsell_pending',
             $reference,
-            fn (): mixed => $this->events->upsellDeclined($this->journeys->sessionUuid(), $upsell->slug, $upsell->name),
+            fn (): mixed => $this->events->upsellDeclined($this->journeys->sessionUuid(), $upsell->slug, $upsell->name, $upsell->emrProductId),
         );
 
         $this->answered($state, JourneyState::UPSELL_CHARGE_DECLINED);
@@ -558,7 +558,7 @@ final class UpsellService
             return new UpsellResult($this->upsellPath(), self::OFFER_MOVED_NOTICE);
         }
 
-        $this->events->upsellDeclined($this->journeys->sessionUuid(), $upsell->slug, $upsell->name);
+        $this->events->upsellDeclined($this->journeys->sessionUuid(), $upsell->slug, $upsell->name, $upsell->emrProductId);
         $this->log->info('upsell.declined', ['key' => $upsell->key]);
         $this->answered($state, JourneyState::UPSELL_DECLINED);
 
@@ -616,6 +616,7 @@ final class UpsellService
             $this->journeys->sessionUuid(),
             $upsell->slug,
             $upsell->name,
+            $upsell->emrProductId,
         ));
 
         $this->log->info('upsell.accepted', ['key' => $upsell->key, 'reference' => $reference]);
@@ -668,6 +669,7 @@ final class UpsellService
             $this->journeys->sessionUuid(),
             $upsell->slug,
             $upsell->name,
+            $upsell->emrProductId,
         ));
 
         $this->log->info('upsell.charge_declined', [

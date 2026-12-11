@@ -577,15 +577,15 @@ final class RecordingCheckoutEventReporter implements CheckoutEventReporter
         $this->treatmentSyncBatches[] = $orderReferences;
     }
 
-    public function upsellOffered(?string $sessionUuid, string $slug, string $name): void
+    public function upsellOffered(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
     }
 
-    public function upsellAccepted(?string $sessionUuid, string $slug, string $name): void
+    public function upsellAccepted(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
     }
 
-    public function upsellDeclined(?string $sessionUuid, string $slug, string $name): void
+    public function upsellDeclined(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
     }
 

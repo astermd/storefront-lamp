@@ -108,11 +108,16 @@ interface CheckoutEventReporter
      */
     public function treatmentsSynced(?string $sessionUuid, array $orderReferences, ?PaymentDescriptor $payment = null): void;
 
-    /** An offer was shown (`[16.7]`): the product identifier and the name the buyer read. */
-    public function upsellOffered(?string $sessionUuid, string $slug, string $name): void;
+    /**
+     * An offer was shown (`[16.7]`): the product identifier and the name the buyer read.
+     *
+     * `$productId` is the EMR's own id for the offered product, when the catalog has one; the
+     * slug stays the storefront's identifier for it. The same pair goes to all three events.
+     */
+    public function upsellOffered(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void;
 
     /** The buyer said yes and the charge went through (`[16.7]`). */
-    public function upsellAccepted(?string $sessionUuid, string $slug, string $name): void;
+    public function upsellAccepted(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void;
 
     /**
      * The offer did not become an order (`[16.7]`).
@@ -124,7 +129,7 @@ interface CheckoutEventReporter
      * that distinction stays there rather than being flattened into an event
      * name the EMR has no case for.
      */
-    public function upsellDeclined(?string $sessionUuid, string $slug, string $name): void;
+    public function upsellDeclined(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void;
 
     /**
      * One order-bump decision on `[18.1]`'s local trail (`[27.13]`).

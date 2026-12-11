@@ -233,6 +233,7 @@ final class UpsellServiceTest extends TestCase
         self::assertSame([self::CHECKOUT_REFERENCE, '34790'], $this->journey->placedOrders);
         self::assertSame(JourneyState::UPSELL_ACCEPTED, $this->journey->upsellOutcomes['wellness-pack']);
         self::assertSame([['wellness-pack', 'Wellness Pack']], $this->reporter->accepted);
+        self::assertSame(['0a1b2c3d4e5f60718293a4b5'], $this->reporter->acceptedProductIds, 'the EMR is told its own product id, not the slug');
 
         $recorded = $this->recorder->last();
         self::assertNotNull($recorded);
@@ -923,6 +924,7 @@ final class UpsellServiceTest extends TestCase
                 'wellness-pack' => [
                     'slug' => 'wellness-pack',
                     'name' => 'Wellness Pack',
+                    'emr_product_id' => '0a1b2c3d4e5f60718293a4b5',
                     'kind' => 'otc',
                     'price_cents' => 1299,
                     'variants' => [
@@ -1043,6 +1045,9 @@ final class RecordingUpsellReporter implements CheckoutEventReporter
     /** @var list<array{0: string, 1: string}> */
     public array $declined = [];
 
+    /** @var list<?string> the EMR product id each accepted upsell was reported with */
+    public array $acceptedProductIds = [];
+
     public function checkoutVisited(?string $sessionUuid, Totals $totals): void
     {
     }
@@ -1079,17 +1084,18 @@ final class RecordingUpsellReporter implements CheckoutEventReporter
     {
     }
 
-    public function upsellOffered(?string $sessionUuid, string $slug, string $name): void
+    public function upsellOffered(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->offered[] = [$slug, $name];
     }
 
-    public function upsellAccepted(?string $sessionUuid, string $slug, string $name): void
+    public function upsellAccepted(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->accepted[] = [$slug, $name];
+        $this->acceptedProductIds[] = $productId;
     }
 
-    public function upsellDeclined(?string $sessionUuid, string $slug, string $name): void
+    public function upsellDeclined(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->declined[] = [$slug, $name];
     }
@@ -1207,17 +1213,17 @@ final class ThrowingUpsellReporter implements CheckoutEventReporter
         throw new \RuntimeException('reporting is down');
     }
 
-    public function upsellOffered(?string $sessionUuid, string $slug, string $name): void
+    public function upsellOffered(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         throw new \RuntimeException('reporting is down');
     }
 
-    public function upsellAccepted(?string $sessionUuid, string $slug, string $name): void
+    public function upsellAccepted(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         throw new \RuntimeException('reporting is down');
     }
 
-    public function upsellDeclined(?string $sessionUuid, string $slug, string $name): void
+    public function upsellDeclined(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         throw new \RuntimeException('reporting is down');
     }

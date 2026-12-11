@@ -499,9 +499,9 @@ final class EmrCheckoutEventReporterTest extends TestCase
         // of them is a separate question, asked below.
         $reporter = $this->reporter();
 
-        $reporter->upsellOffered(self::SESSION, 'wellness-pack', 'Wellness Pack');
-        $reporter->upsellAccepted(self::SESSION, 'wellness-pack', 'Wellness Pack');
-        $reporter->upsellDeclined(self::SESSION, 'sleep-kit', 'Sleep Kit');
+        $reporter->upsellOffered(self::SESSION, '0a1b2c-wellness-pack', 'Wellness Pack', '0a1b2c3d4e5f60718293a4b5');
+        $reporter->upsellAccepted(self::SESSION, '0a1b2c-wellness-pack', 'Wellness Pack', '0a1b2c3d4e5f60718293a4b5');
+        $reporter->upsellDeclined(self::SESSION, '0f1e2d-sleep-kit', 'Sleep Kit', '0f1e2d3c4b5a69788796a5b4');
 
         self::assertSame([
             'checkout.upsell_offered',
@@ -511,8 +511,28 @@ final class EmrCheckoutEventReporterTest extends TestCase
 
         $body = $this->bodyOf('/checkout-events/update/');
         self::assertSame('upsell_declined', $body['event'] ?? null);
-        self::assertSame('sleep-kit', $body['product_id'] ?? null);
+        self::assertSame('0f1e2d3c4b5a69788796a5b4', $body['product_id'] ?? null);
         self::assertSame('Sleep Kit', $body['product_name'] ?? null);
+    }
+
+    /**
+     * The EMR reads `product_id` as an object id and refuses the whole update
+     * for anything else, so the slug -- the storefront's identifier, not the
+     * EMR's -- is never put there. Without an EMR id the event still goes,
+     * named.
+     */
+    public function testAnUpsellEventNeverSendsTheSlugAsTheEmrProductId(): void
+    {
+        $this->reporter()->upsellAccepted(self::SESSION, '0a1b2c-wellness-pack', 'Wellness Pack');
+
+        $body = $this->bodyOf('/checkout-events/update/');
+        self::assertSame('upsell_accepted', $body['event'] ?? null);
+        self::assertArrayNotHasKey('product_id', $body);
+        self::assertSame('Wellness Pack', $body['product_name'] ?? null);
+
+        $this->reporter()->upsellAccepted(self::SESSION, '0a1b2c-wellness-pack', 'Wellness Pack', 'not-an-object-id');
+
+        self::assertArrayNotHasKey('product_id', $this->bodyOf('/checkout-events/update/'));
     }
 
     /**
