@@ -60,17 +60,17 @@ class RecordingCheckoutEventReporter implements CheckoutEventReporter
         $this->calls[] = ['treatmentsSynced', $sessionUuid, $orderReferences, $payment];
     }
 
-    public function upsellOffered(?string $sessionUuid, string $slug, string $name): void
+    public function upsellOffered(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->calls[] = ['upsellOffered', $sessionUuid, $slug, $name];
     }
 
-    public function upsellAccepted(?string $sessionUuid, string $slug, string $name): void
+    public function upsellAccepted(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->calls[] = ['upsellAccepted', $sessionUuid, $slug, $name];
     }
 
-    public function upsellDeclined(?string $sessionUuid, string $slug, string $name): void
+    public function upsellDeclined(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->calls[] = ['upsellDeclined', $sessionUuid, $slug, $name];
     }

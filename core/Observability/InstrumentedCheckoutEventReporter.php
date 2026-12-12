@@ -109,25 +109,25 @@ final class InstrumentedCheckoutEventReporter implements CheckoutEventReporter
         ], fn () => $this->inner->treatmentsSynced($sessionUuid, $orderReferences, $payment));
     }
 
-    public function upsellOffered(?string $sessionUuid, string $slug, string $name): void
+    public function upsellOffered(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->report(Boundary::CheckoutEvent, 'upsell_offered', $sessionUuid, [
             'slug' => $slug,
-        ], fn () => $this->inner->upsellOffered($sessionUuid, $slug, $name));
+        ], fn () => $this->inner->upsellOffered($sessionUuid, $slug, $name, $productId));
     }
 
-    public function upsellAccepted(?string $sessionUuid, string $slug, string $name): void
+    public function upsellAccepted(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->report(Boundary::CheckoutEvent, 'upsell_accepted', $sessionUuid, [
             'slug' => $slug,
-        ], fn () => $this->inner->upsellAccepted($sessionUuid, $slug, $name));
+        ], fn () => $this->inner->upsellAccepted($sessionUuid, $slug, $name, $productId));
     }
 
-    public function upsellDeclined(?string $sessionUuid, string $slug, string $name): void
+    public function upsellDeclined(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void
     {
         $this->report(Boundary::CheckoutEvent, 'upsell_declined', $sessionUuid, [
             'slug' => $slug,
-        ], fn () => $this->inner->upsellDeclined($sessionUuid, $slug, $name));
+        ], fn () => $this->inner->upsellDeclined($sessionUuid, $slug, $name, $productId));
     }
 
     public function orderBump(?string $sessionUuid, string $slug, bool $accepted): void
