@@ -6,6 +6,68 @@ must say the same thing. `bin/console --version` reads `composer.json`, so it is
 not a fourth copy to keep in step. An update is applied by copying files, so every entry
 names exactly which ones changed.
 
+## [0.0.9]
+
+A Stripe checkout sells a variant the channel has not mapped to a Stripe
+price. Upsell events reach the EMR with the EMR's own product id instead of
+the catalog slug, which the EMR refused. Each treatment sync writes the
+request it sends to the operator log. No dependency, database, configuration
+or theme changes.
+
+### Stripe sells a variant with no provider mapping
+
+Stripe identifies a line by the EMR's own product and variant ids, or by its
+plan, and the EMR reads the PaymentIntent back by them. Under Stripe, a line
+is chargeable when it carries an EMR product and variant id or a plan, even
+with no `provider` offer and product mapped. Vrio and CheckoutChamp still
+need the mapping. This applies to upsells too. An adapter declares this with
+the new `AdapterCapabilities::$namesLinesByEmrIds`, which defaults to false.
+
+The Stripe adapter also takes an optional log of its own for what Stripe
+answers: the request's shape, the PaymentIntent's status and amounts, and
+Stripe's error and decline codes. It never takes the client secret, the
+payment method or the buyer's details. The container does not pass one yet,
+so nothing is written.
+
+- `core/Payment/AdapterCapabilities.php`, `core/Payment/OrderLine.php`
+  (`namedByEmr`), `core/Payment/Stripe/StripeAdapter.php`,
+  `core/Checkout/CheckoutService.php`, `core/Upsell/UpsellService.php`, and
+  tests
+
+### The treatment sync request is logged
+
+Before each `/treatments/sync`, the request body goes to
+`storage/logs/app.log` as a titled block: the session, the order references,
+the UTM source, the payment and verification blocks, and the `User-Agent`.
+The block goes through the same redaction and card scrubbing as every other
+line, so buyer contact details and the `User-Agent` are masked.
+
+- `core/Checkout/EmrCheckoutEventReporter.php`, `core/Support/OperatorLog.php`
+  (`block()`)
+
+### Upsell events carry the EMR's product id
+
+**Fixed:** upsell offered, accepted and declined events sent the catalog slug
+as `product_id`. The EMR reads that field as an object id and refuses the
+whole update for anything else, so every upsell event failed. It was logged
+only as `checkout.event_report_failed`. Without the record of which product
+an upsell was, the EMR could sync an upsell's order under another product
+mapped to the same provider offer.
+
+The events now send the upsell product's EMR id, and only when it is a
+24-character hex id. Without one, the event still goes with the product name
+alone. The local trail is unchanged.
+
+`CheckoutEventReporter::upsellOffered()`, `upsellAccepted()` and
+`upsellDeclined()` take an optional fourth argument, `?string $productId`. A
+checkout with its own implementation of the interface must add it.
+
+- `core/Checkout/CheckoutEventReporter.php`,
+  `core/Checkout/EmrCheckoutEventReporter.php`,
+  `core/Checkout/NullCheckoutEventReporter.php`,
+  `core/Observability/InstrumentedCheckoutEventReporter.php`,
+  `core/Upsell/UpsellService.php`, and tests
+
 ## [0.0.8]
 
 Each deployment keeps its own upsells in a gitignored `config/upsells.php`,
