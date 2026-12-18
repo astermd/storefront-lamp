@@ -122,4 +122,4 @@ Before you write an assertion, ask what would have to break for it to fail. If t
 
 `core/` is the application (`AsterMD\Storefront\`, PSR-4, wired in `core/Bootstrap/AppFactory.php`); `theme/` holds Twig templates, CSS and JS; `config/` holds per-deployment settings; `tests/` mirrors `core/`. Entry points are `public/index.php` and `bin/console`, with schema in `database/migrations/` and server configs in `deploy/`.
 
-Read `docs/ARCHITECTURE.md` before changing anything structural — it is the map, and this file does not repeat it. `docs/OPERATIONS.md` covers running the thing, `docs/INTEGRATION-NOTES.md` what the external systems really do, and `docs/SPEC-REFERENCE.md` resolves the rule citations.
+Read `docs/ARCHITECTURE.md` before changing anything structural — it is the map, and this file does not repeat it. `docs/OPERATIONS.md` covers running the thing, `docs/INTEGRATION-NOTES.md` what the external systems really do, `docs/SPEC-REFERENCE.md` resolves the rule citations, and `docs/NMI-FRONTEND-SDK.md` records why NMI's frontend uses Collect.js rather than the Payment Component, and what moving to the latter would take.
