@@ -375,7 +375,12 @@
           data-currency="{{ checkout.currency|lower }}"
           data-settlement="{{ checkout.settlement }}"
           data-confirm-url="{{ url('/checkout/confirm') }}"
-          {% if checkout.paymentChallenge %}data-challenge="{{ checkout.paymentChallenge }}"{% endif %}></div>
+          {% if checkout.paymentChallenge %}data-challenge="{{ checkout.paymentChallenge }}"{% endif %}>
+          {# NMI's Payment Component (theme/js/payment-nmi.js) mounts its own
+             fields into this div by selector, the same way Stripe's Element
+             does -- nothing pre-rendered here for it to attach to, unlike the
+             static per-field markup a Collect.js integration needs. #}
+        </div>
         <input type="hidden" name="payment_token" value="" data-payment-token />
         <p data-payment-error role="alert" class="mt-3 hidden text-sm font-medium text-danger"></p>
         {% if checkout.paymentChallenge %}
@@ -654,7 +659,17 @@
    between that script and the form. Deferred like everything else here, so
    the three run in this order. #}
 {% if not checkout.capabilities.rendersOwnCardFields and checkout.capabilities.clientConfig is not empty %}
-{% if checkout.capabilities.clientConfig.script is defined %}
+{% if checkout.capabilities.providerCategory == 'nmi' %}
+{# NMI's Payment Component, trialled self-hosted (docs/NMI-FRONTEND-SDK.md):
+   NMI documents no CDN/script-tag path for it, so this is the npm package's
+   own prebuilt browser bundle, vendored into theme/js/vendor and served from
+   this theme's own asset pipeline like every other local script -- not from
+   NMI's domain, unlike every other provider's script here. It bundles its
+   own gateway script and reads no config off the tag itself; the
+   tokenization key is handed to mountNmiPayments() in
+   theme/js/payment-nmi.js instead. #}
+<script src="{{ asset('nmi-payments-cdn.iife.js') }}" defer></script>
+{% elseif checkout.capabilities.clientConfig.script is defined %}
 <script src="{{ checkout.capabilities.clientConfig.script }}" defer></script>
 {% endif %}
 <script src="{{ asset('payment-' ~ checkout.capabilities.providerCategory ~ '.js') }}" defer></script>
