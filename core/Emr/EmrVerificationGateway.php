@@ -46,6 +46,14 @@ final class EmrVerificationGateway implements VerificationGateway
      */
     private array $emailVerdicts = [];
 
+    /**
+     * The same, for addresses: read when the treatment sync reports what was
+     * verified, and kept for the request for the same reason.
+     *
+     * @var array<string, ?bool>
+     */
+    private array $addressVerdicts = [];
+
     /** The provider's verdict for a deliverable address. */
     private const string EMAIL_VALID = 'valid';
 
@@ -94,6 +102,34 @@ final class EmrVerificationGateway implements VerificationGateway
             self::EMAIL_INVALID => false,
             default => null,
         };
+    }
+
+    /**
+     * The provider's `valid` flag for an address, as it answers it.
+     *
+     * Anything but a literal boolean is null -- "could not determine" --
+     * because a missing flag is not a verdict, and reporting false for it
+     * would record a check that failed when none ran.
+     */
+    public function addressIsDeliverable(string $address): ?bool
+    {
+        if (!$this->checksAddress) {
+            return null;
+        }
+
+        if (array_key_exists($address, $this->addressVerdicts)) {
+            return $this->addressVerdicts[$address];
+        }
+
+        try {
+            $valid = $this->client()->verification()->verifyAddress($address)->data()['valid'] ?? null;
+        } catch (\Throwable $e) {
+            $this->unavailable('address', $e);
+
+            return $this->addressVerdicts[$address] = null;
+        }
+
+        return $this->addressVerdicts[$address] = is_bool($valid) ? $valid : null;
     }
 
     /**

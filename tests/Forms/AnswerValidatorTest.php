@@ -202,4 +202,32 @@ final class AnswerValidatorTest extends TestCase
 
         self::assertSame([], self::validator()->validate($definition, AnswerSet::empty(), null), '[10.12]');
     }
+
+    public function testADateThatIsNotARealMonthFirstDateIsRejected(): void
+    {
+        // Day-first does not convert, so accepting it would put `23/01/2001`
+        // on the record exactly as typed.
+        $definition = self::definition([
+            ['fieldId' => 'dob', 'name' => 'dob', 'type' => 'picker-date', 'label' => 'Date of birth'],
+        ]);
+
+        self::assertSame(
+            ['dob' => 'Date of birth must be a real date, as MM / DD / YYYY.'],
+            self::validator()->validate($definition, AnswerSet::fromArray(['dob' => '23/01/2001']), null),
+        );
+        self::assertSame([], self::validator()->validate($definition, AnswerSet::fromArray(['dob' => '2001-01-23']), null));
+    }
+
+    public function testAPatternAuthoredForTheBoxStillMatchesAStoredIsoDate(): void
+    {
+        $definition = self::definition([[
+            'fieldId' => 'dob', 'name' => 'dob', 'type' => 'picker-date', 'label' => 'Date of birth',
+            'validation' => ['pattern' => '^\\d{2} / \\d{2} / \\d{4}$'],
+        ]]);
+
+        // The precondition: the pattern really does refuse the stored shape,
+        // so passing proves the display form was the one tested.
+        self::assertSame(0, preg_match('#^\\d{2} / \\d{2} / \\d{4}$#', '2001-01-23'));
+        self::assertSame([], self::validator()->validate($definition, AnswerSet::fromArray(['dob' => '2001-01-23']), null));
+    }
 }

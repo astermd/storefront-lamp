@@ -310,4 +310,39 @@ final class VerificationGatewayTest extends TestCase
     {
         return new EmrVerificationGateway($this->clientFactory(), (new CapturedLog())->log, $http);
     }
+
+    public function testAnAddressVerdictIsTheProvidersValidFlag(): void
+    {
+        $answering = fn (bool $valid): FakeEmrHttpClient => new FakeEmrHttpClient(self::TOKEN_ROUTE + [
+            '/extensions/address-verify' => [200, ['success' => true, 'data' => [
+                'valid' => $valid,
+                'formatted_address' => '350 5th Avenue, New York, NY 10118-0110, USA',
+            ]]],
+        ]);
+
+        self::assertTrue($this->gateway($answering(true))->addressIsDeliverable('350 5th Avenue, New York, NY 10118'));
+        self::assertFalse($this->gateway($answering(false))->addressIsDeliverable('350 5th Avenue, New York, NY 10118'));
+    }
+
+    public function testAnAddressCheckThatCouldNotRunIsNullAndAskedOnce(): void
+    {
+        $http = new FakeEmrHttpClient(self::TOKEN_ROUTE + [
+            '/extensions/address-verify' => [403, ['success' => false, 'message' => 'You do not have permission.']],
+        ]);
+        $gateway = $this->gateway($http);
+
+        self::assertNull($gateway->addressIsDeliverable('350 5th Avenue, New York, NY 10118'));
+        self::assertNull($gateway->addressIsDeliverable('350 5th Avenue, New York, NY 10118'));
+        self::assertCount(1, $this->callsTo($http, '/extensions/address-verify'));
+    }
+
+    public function testAnAddressCheckIsNotRunUnderTheEmailOnlySwitch(): void
+    {
+        $http = new FakeEmrHttpClient(self::TOKEN_ROUTE);
+        $emailOnly = new EmrVerificationGateway($this->clientFactory(), (new CapturedLog())->log, $http, checksEmail: true, checksAddress: false);
+
+        self::assertNull($emailOnly->addressIsDeliverable('350 5th Avenue, New York, NY 10118'));
+        self::assertSame([], $this->callsTo($http, '/extensions/address-verify'));
+        self::assertNull((new NullVerificationGateway())->addressIsDeliverable('350 5th Avenue, New York, NY 10118'));
+    }
 }
