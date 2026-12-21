@@ -7,13 +7,15 @@ declare(strict_types=1);
 namespace AsterMD\Storefront\Forms;
 
 /**
- * A `picker-date` answer as the EMR wants it: `YYYY-MM-DD`.
+ * A `picker-date` answer in its two shapes: `YYYY-MM-DD` on file and on the
+ * wire, `MM / DD / YYYY` in the box.
  *
- * **The stored answer stays as the visitor typed it.** This converts at the
- * outbound boundary and nowhere else, the way money converts only on its way
- * to a provider: the journey keeps `MM / DD / YYYY` because that is what goes
- * back into the box when the form re-renders, and a stored ISO value would
- * show the visitor a date in a format the field does not accept.
+ * **The journey stores the ISO date, and only the box shows the typed form.**
+ * {@see AnswerSet} converts a posted date on the way in and
+ * {@see FieldViewModel} converts it back on the way out, so every reader in
+ * between -- the EMR submission, the lead, the rule evaluator -- sees one
+ * unambiguous value, and a date that arrives from anywhere already in ISO form
+ * renders the same way a typed one does.
  *
  * **Month first, and that is the one thing that must not be guessed.** The
  * field's placeholder says `MM / DD / YYYY` and `theme/js/datepicker.js` both
@@ -24,8 +26,8 @@ namespace AsterMD\Storefront\Forms;
  * **A date that does not exist answers null rather than the nearest one that
  * does.** A permissive parser rolls 31 February forward into March, turning a
  * typo into a plausible wrong date of birth on a clinical record. Null leaves
- * the answer exactly as the visitor gave it, where a human can still see it is
- * wrong.
+ * the answer exactly as the visitor gave it, where {@see AnswerValidator}
+ * refuses it and the visitor can still see what they typed.
  */
 final class DateAnswer
 {
@@ -56,6 +58,23 @@ final class DateAnswer
         }
 
         return self::real((int) $typed[3], (int) $typed[1], (int) $typed[2]);
+    }
+
+    /**
+     * This answer as the box shows it, `MM / DD / YYYY`, or the answer
+     * untouched when it is not a date -- so a half-typed or mistyped value
+     * goes back into the box exactly as the visitor left it.
+     */
+    public static function display(string $answer): string
+    {
+        $iso = self::iso($answer);
+        if ($iso === null) {
+            return $answer;
+        }
+
+        [$year, $month, $day] = explode('-', $iso);
+
+        return sprintf('%s / %s / %s', $month, $day, $year);
     }
 
     /** The date, or null when those three numbers do not name one. */

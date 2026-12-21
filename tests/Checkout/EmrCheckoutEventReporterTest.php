@@ -796,17 +796,35 @@ final class EmrCheckoutEventReporterTest extends TestCase
         self::assertArrayNotHasKey('payment', $this->bodyOf('/checkout-events/update/'));
     }
 
-    public function testADeliverableAddressIsReportedAsTheOneThingThatWasVerified(): void
+    public function testADeliverableEmailWithNoAddressCheckSendsOnlyTheEmail(): void
     {
+        // No address on the journey, so no address check ran -- and a key
+        // for a check that never ran would be a false statement either way.
         $this->reporter(verification: $this->verificationAnswering(true))
             ->treatmentsSynced(self::SESSION, ['34660']);
 
-        // Address is false because this storefront has never verified one:
-        // `normaliseAddress()` has no caller anywhere.
-        self::assertSame(
-            ['email' => true, 'address' => false],
-            $this->bodyOf('/treatments/sync')['verification'],
-        );
+        self::assertSame(['email' => true], $this->bodyOf('/treatments/sync')['verification']);
+    }
+
+    public function testAnAddressVerdictIsSentWhicheverWayItWent(): void
+    {
+        $this->reporter(verification: $this->verificationAnswering(true, address: true), buyerAddress: '350 5th Ave, New York, NY 10118')
+            ->treatmentsSynced(self::SESSION, ['34660']);
+        self::assertSame(['email' => true, 'address' => true], $this->bodyOf('/treatments/sync')['verification']);
+
+        // A failed address check is reported as the failure it is, even with
+        // nothing else to say; it never stopped the order.
+        $this->reporter(verification: $this->verificationAnswering(null, address: false), buyerAddress: '1 Nowhere Rd, Springfield, ZZ 00000')
+            ->treatmentsSynced(self::SESSION, ['34661']);
+        self::assertSame(['address' => false], $this->bodyOf('/treatments/sync')['verification']);
+    }
+
+    public function testAnAddressCheckThatCouldNotRunSendsNoAddressKey(): void
+    {
+        $this->reporter(verification: $this->verificationAnswering(true, address: null), buyerAddress: '350 5th Ave, New York, NY 10118')
+            ->treatmentsSynced(self::SESSION, ['34660']);
+
+        self::assertSame(['email' => true], $this->bodyOf('/treatments/sync')['verification']);
     }
 
     public function testACheckThatDidNotRunOrDidNotPassSendsNoVerificationKey(): void
@@ -839,6 +857,7 @@ final class EmrCheckoutEventReporterTest extends TestCase
         ?string $userAgent = 'Mozilla/5.0 (test)',
         ?VerificationGateway $verification = null,
         ?string $buyerEmail = 'ada@example.com',
+        ?string $buyerAddress = null,
     ): EmrCheckoutEventReporter {
         $this->http = new FakeEmrHttpClient(self::TOKEN_ROUTE + $overrides + self::OK_ROUTES);
 
@@ -854,20 +873,26 @@ final class EmrCheckoutEventReporterTest extends TestCase
             static fn (): ?string => $userAgent,
             $verification,
             static fn (): ?string => $buyerEmail,
+            static fn (): ?string => $buyerAddress,
         );
     }
 
-    /** A verification gateway that is switched on and already knows one answer. */
-    private function verificationAnswering(?bool $deliverable): VerificationGateway
+    /** A verification gateway that is switched on and already knows its answers. */
+    private function verificationAnswering(?bool $deliverable, ?bool $address = null): VerificationGateway
     {
-        return new class($deliverable) implements VerificationGateway {
-            public function __construct(private readonly ?bool $deliverable)
+        return new class($deliverable, $address) implements VerificationGateway {
+            public function __construct(private readonly ?bool $deliverable, private readonly ?bool $address)
             {
             }
 
             public function emailIsDeliverable(string $email): ?bool
             {
                 return $this->deliverable;
+            }
+
+            public function addressIsDeliverable(string $address): ?bool
+            {
+                return $this->address;
             }
 
             /** @return array<string, string>|null */

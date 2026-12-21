@@ -231,6 +231,18 @@ final class AnswerValidator
         }
 
         $text = is_scalar($value) ? (string) $value : '';
+
+        // A date must name a real day, and anything authored against it --
+        // a length, a pattern -- was written for the box's `MM / DD / YYYY`,
+        // so it is tested against that rather than the stored ISO form.
+        if ($field->type === FieldTypes::PICKER_DATE) {
+            if (DateAnswer::iso($text) === null) {
+                return $this->message($field, 'pattern', sprintf('%s must be a real date, as MM / DD / YYYY.', $label));
+            }
+
+            $text = DateAnswer::display($text);
+        }
+
         $length = mb_strlen($text);
 
         $minLength = self::integer($validation['minLength'] ?? null);

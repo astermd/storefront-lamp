@@ -123,10 +123,10 @@ final class AnswerEncoder
     /**
      * One value in the form the record wants it, which today means a date.
      *
-     * A `picker-date` field collects `MM / DD / YYYY` because that is what the
-     * control writes and what goes back into the box on a re-render; the EMR
-     * wants `YYYY-MM-DD`. The conversion belongs here, at the edge, rather
-     * than in the stored answer — see {@see DateAnswer}.
+     * The EMR wants `YYYY-MM-DD`, which is what {@see AnswerSet} stores. A
+     * journey written before it did still holds the box's `MM / DD / YYYY`,
+     * so the edge converts as well rather than trusting the store alone —
+     * see {@see DateAnswer}.
      *
      * A value {@see DateAnswer::iso()} cannot read passes through untouched.
      * Deciding an answer is wrong is {@see AnswerValidator}'s job, and a

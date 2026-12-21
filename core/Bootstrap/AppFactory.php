@@ -77,6 +77,7 @@ use AsterMD\Storefront\Forms\RuleEvaluator;
 use AsterMD\Storefront\Forms\DefinitionCache;
 use AsterMD\Storefront\Forms\EmrTeleformGateway;
 use AsterMD\Storefront\Forms\NullTeleformGateway;
+use AsterMD\Storefront\Checkout\BuyerDetails;
 use AsterMD\Storefront\Checkout\CheckoutEventReporter;
 use AsterMD\Storefront\Checkout\CheckoutService;
 use AsterMD\Storefront\Checkout\Consents;
@@ -949,6 +950,11 @@ final class AppFactory
             $c->get(VerificationGateway::class),
             // Request-scoped like the source above, and for the same reason.
             static fn (): ?string => $c->get(JourneyStore::class)->state()?->buyer['email'] ?? null,
+            static function () use ($c): ?string {
+                $buyer = $c->get(JourneyStore::class)->state()?->buyer ?? [];
+
+                return $buyer === [] ? null : BuyerDetails::fromSubmitted($buyer)->deliveryAddress();
+            },
         )));
         // The settlement decision, resolved once and shared by the checkout
         // charge and the upsell charge so the two cannot disagree about whether
