@@ -16,7 +16,7 @@ use PHPUnit\Framework\TestCase;
 final class NmiPayloadTest extends TestCase
 {
     /** @param list<OrderLine>|null $lines */
-    private function envelope(?array $lines = null, ?BillingAddress $billing = null): OrderEnvelope
+    private function envelope(?array $lines = null, ?BillingAddress $billing = null, SettlementMode $settlement = SettlementMode::Capture): OrderEnvelope
     {
         $lines ??= [new OrderLine(
             'tirzepatide-5mg',
@@ -54,6 +54,25 @@ final class NmiPayloadTest extends TestCase
             userAgent: 'Mozilla/5.0 (probe)',
             idempotencyKey: 'idem-1',
             anchorSlug: 'tirzepatide-5mg',
+            settlement: $settlement,
+        );
+    }
+
+    /** A plan line the way the checkout actually builds one for a `namesLinesByEmrIds` provider: no provider offer/item, named by the plan alone. */
+    private function planLine(string $planId = '6c1a54e795801fcd85920c99', string $kind = 'otc'): OrderLine
+    {
+        return new OrderLine(
+            'glp1-plan',
+            'GLP-1 Monthly Plan',
+            null,
+            null,
+            9000,
+            1,
+            kind: $kind,
+            emrProductId: '6a8a54e795801fcd85920c37',
+            emrVariantId: '6a8a54e795801fcd85920c38',
+            planId: $planId,
+            namedByEmr: true,
         );
     }
 
@@ -142,5 +161,84 @@ final class NmiPayloadTest extends TestCase
         $body = $this->body($order);
 
         self::assertArrayNotHasKey('shipping_address', $body);
+    }
+
+    public function testStraightSaleHasFieldTwoStraightSale(): void
+    {
+        $body = $this->body($this->envelope());
+
+        self::assertSame('straight_sale', $body['merchant_defined_fields']['field_2']);
+    }
+
+    public function testPlanLineIsSentAsAPlanProductCodeAndFieldTwoIsCycle(): void
+    {
+        $line = $this->planLine('6c1a54e795801fcd85920c99');
+        $body = $this->body($this->envelope([$line]));
+
+        self::assertSame('cycle', $body['merchant_defined_fields']['field_2']);
+        self::assertCount(1, $body['order_details']['line_items']);
+        self::assertSame('plan:6c1a54e795801fcd85920c99', $body['order_details']['line_items'][0]['product_code']);
+        self::assertSame(1, $body['order_details']['line_items'][0]['quantity']);
+    }
+
+    public function testMixedCartSendsBothAPlanLineAndAStraightSaleLineAndIsCycle(): void
+    {
+        $planLine = $this->planLine('6c1a54e795801fcd85920c99');
+        $straightLine = new OrderLine(
+            'tirzepatide-5mg',
+            'Tirzepatide (5mg/mL)',
+            '337',
+            '3414',
+            12000,
+            1,
+            emrProductId: '6a8a54e795801fcd85920c37',
+            emrVariantId: '6a8a54e795801fcd85920c38',
+        );
+
+        $body = $this->body($this->envelope([$planLine, $straightLine]));
+
+        self::assertSame('cycle', $body['merchant_defined_fields']['field_2']);
+        self::assertCount(2, $body['order_details']['line_items']);
+        self::assertSame('plan:6c1a54e795801fcd85920c99', $body['order_details']['line_items'][0]['product_code']);
+        self::assertSame('6a8a54e795801fcd85920c37:6a8a54e795801fcd85920c38', $body['order_details']['line_items'][1]['product_code']);
+    }
+
+    public function testAPlanLineWithAnInvalidPlanIdDeclinesTheWholeOrder(): void
+    {
+        $line = $this->planLine('not-an-object-id');
+
+        self::assertNull(NmiPayload::lineItemsFor($this->envelope([$line])));
+    }
+
+    public function testFieldFiveIsNeverSentEvenForAPlanLine(): void
+    {
+        $body = $this->body($this->envelope([$this->planLine()]));
+
+        self::assertArrayNotHasKey('field_5', $body['merchant_defined_fields']);
+    }
+
+    public function testSettlementCapturesAnAllPlanCartWithNoPrescriptionUnderAnAuthorizeDeployment(): void
+    {
+        $order = $this->envelope([$this->planLine()], settlement: SettlementMode::Authorize);
+
+        self::assertSame(SettlementMode::Capture, NmiPayload::settlementFor($order));
+    }
+
+    public function testSettlementHoldsAPlanCartThatAlsoHasAPrescriptionLineUnderAnAuthorizeDeployment(): void
+    {
+        $prescriptionLine = new OrderLine(
+            'prescription-item',
+            'Prescription Item',
+            '338',
+            '3415',
+            5000,
+            1,
+            kind: 'rx',
+            emrProductId: '6a8a54e795801fcd85920c40',
+            emrVariantId: '6a8a54e795801fcd85920c41',
+        );
+        $order = $this->envelope([$this->planLine(), $prescriptionLine], settlement: SettlementMode::Authorize);
+
+        self::assertSame(SettlementMode::Authorize, NmiPayload::settlementFor($order));
     }
 }

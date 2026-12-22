@@ -50,9 +50,14 @@ use AsterMD\Storefront\Support\OperatorLog;
  * later merchant-initiated charge on the order must cite); a credential that
  * already holds one reuses both unchanged.
  *
- * **Subscriptions are out of scope**, not narrower than asked: `sales` 422s a
- * `cycle` order today, so {@see NmiPayload::lineItemsFor()} refuses to send
- * one rather than place an order sales is guaranteed to reject at sync.
+ * **A plan line makes the order a `cycle`**, settled the same way a straight
+ * sale is -- {@see NmiPayload::settlementFor()} holds it exactly when a
+ * one-time or prescription line in the same cart would be held, and never
+ * otherwise, so a cart sold entirely on plans with no prescription line
+ * charges at once. `sales` resolves the plan's own product and variant from
+ * the `"plan:{plan_id}"` line {@see NmiPayload::lineItemsFor()} sends, and
+ * takes renewals from there -- this adapter's own involvement ends at the
+ * first charge or hold, same as a straight sale's.
  *
  * **The error envelope (`type`/`error_code`/`message`/`ref_id`) and the
  * `401`/`404` behaviour behind {@see self::ping()} are confirmed live against
@@ -120,9 +125,9 @@ final class NmiAdapter implements PaymentAdapter
             return PlacementOutcome::declined(null, NmiOutcome::GENERIC_DECLINE, 'credential_unusable');
         }
 
-        // Refused before anything is sent: an order `sales` cannot map back to
-        // its own products -- or one carrying a subscription line `sales`
-        // does not accept yet -- is a payment with no treatment behind it.
+        // Refused before anything is sent: an order `sales` cannot map back
+        // to its own products, or a plan line whose plan id is not an EMR
+        // ObjectId, is a payment with no treatment behind it.
         $lineItems = NmiPayload::lineItemsFor($order);
         if ($lineItems === null) {
             $this->log->error('payment.line_unmapped', ['anchor' => $order->anchorSlug]);

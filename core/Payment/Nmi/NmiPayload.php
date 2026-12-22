@@ -21,14 +21,17 @@ use AsterMD\Storefront\Payment\SettlementMode;
  * so the catalog needs no provider-specific mapping for this provider either
  * -- the same ids every order already carries.
  *
- * **Subscriptions are refused here, not just there.** `sales` 422s a `cycle`
- * order today (`treatments.nmi.recurring_not_supported`), and a line sold on
- * a plan would have to be named `"plan:{plan_id}"` to ask for one -- a shape
- * this storefront does not build yet. Rather than send a request sales is
- * guaranteed to refuse, {@see self::lineItemsFor()} returns null for any
- * order carrying a plan line, so the adapter declines it before the wire, on
- * the same terms {@see \AsterMD\Storefront\Payment\Stripe\StripePayload::lineItemsMetadata()}
- * refuses an order it cannot name.
+ * **A line sold on a plan is named by the plan alone** -- `product_code` is
+ * `"plan:{plan_id}"`, with no product or variant id -- and makes `field_2`
+ * `cycle`: `sales` resolves the plan's own product and variant itself, as it
+ * does for Stripe's `plan_id` line item. Every other line still carries
+ * `"{product_id}:{variant_id}"`, and an order with no plan line is
+ * `straight_sale`; a cart may mix the two; one plan line makes the whole
+ * order `cycle`, on the same terms
+ * {@see \AsterMD\Storefront\Payment\Stripe\StripePayload::orderType()}
+ * already does for Stripe. {@see self::lineItemsFor()} still returns null for
+ * a plan id that is not an EMR ObjectId, or for a line it cannot name any
+ * other way, so the adapter declines before the wire rather than send a gap.
  *
  * **The card is vaulted on every order, including a charge-now one.** A
  * multi-prescription order is settled by `sales` as separate merchant-initiated
@@ -44,9 +47,11 @@ use AsterMD\Storefront\Payment\SettlementMode;
  * {@see NmiAdapter} omits `id` on a fresh card for exactly that reason and
  * reads the vault id back from the response rather than inventing one, then
  * carries it forward as the reusable credential's handle so a later
- * merchant-initiated charge on the same order names the same vaulted card --
- * see that class for why cross-order reuse is deliberately not attempted
- * while subscriptions remain unsupported.
+ * merchant-initiated charge on the same order names the same vaulted card.
+ * A plan's renewals reuse it too, but that reuse is `sales`'s to make,
+ * citing this first transaction as `initial_transaction_id` on its own
+ * merchant-initiated charges -- this storefront's own involvement ends at
+ * checkout.
  *
  * **Address keys are `address1`/`address2`/`zip`, confirmed against NMI's own
  * published v5 `BillingAddressRest`/`ShippingAddressRest` schema.** This
@@ -63,8 +68,11 @@ final class NmiPayload
     /** The one value `field_1` may carry from this storefront; `preauth_charge` is reserved for `sales`. */
     private const string FIELD_1_CHECKOUT = 'checkout';
 
-    /** The only order type this storefront builds today; `cycle` is refused by `sales`. */
+    /** `field_2` for an order with no plan line. */
     private const string FIELD_2_STRAIGHT_SALE = 'straight_sale';
+
+    /** `field_2` for an order with at least one plan line -- `sales` resolves that plan's own product and variant. */
+    private const string FIELD_2_CYCLE = 'cycle';
 
     /** An EMR (DocumentDB) ObjectId: what `sales` refuses anything else for in `field_6`. */
     private const string OBJECT_ID = '/^[a-f\d]{24}$/i';
@@ -120,10 +128,22 @@ final class NmiPayload
         $items = [];
 
         foreach ($order->chargeableLines() as $line) {
-            // A plan line would need `"plan:{plan_id}"`, which `sales` refuses
-            // to accept from this storefront today -- see the class docblock.
+            $name = trim($line->name);
+            $description = mb_substr($name !== '' ? $name : 'Item', 0, 255);
+
             if ($line->planId !== null) {
-                return null;
+                if (preg_match(self::OBJECT_ID, $line->planId) !== 1) {
+                    return null;
+                }
+
+                $items[] = [
+                    'product_code' => 'plan:' . $line->planId,
+                    'description' => $description,
+                    'quantity' => $line->quantity,
+                    'unit_cost' => self::decimal($line->unitPriceCents),
+                ];
+
+                continue;
             }
 
             if ($line->emrProductId === null || $line->emrVariantId === null
@@ -132,17 +152,31 @@ final class NmiPayload
                 return null;
             }
 
-            $name = trim($line->name);
-
             $items[] = [
                 'product_code' => $line->emrProductId . ':' . $line->emrVariantId,
-                'description' => mb_substr($name !== '' ? $name : 'Item', 0, 255),
+                'description' => $description,
                 'quantity' => $line->quantity,
                 'unit_cost' => self::decimal($line->unitPriceCents),
             ];
         }
 
         return $items === [] ? null : $items;
+    }
+
+    /**
+     * Whether any line is sold on a plan, which is what makes `field_2`
+     * `cycle` -- the same rule {@see \AsterMD\Storefront\Payment\Stripe\StripePayload::orderType()}
+     * applies for Stripe.
+     */
+    private static function isCycle(OrderEnvelope $order): bool
+    {
+        foreach ($order->lines as $line) {
+            if ($line->planId !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -264,7 +298,7 @@ final class NmiPayload
     {
         $fields = [
             'field_1' => self::FIELD_1_CHECKOUT,
-            'field_2' => self::FIELD_2_STRAIGHT_SALE,
+            'field_2' => self::isCycle($order) ? self::FIELD_2_CYCLE : self::FIELD_2_STRAIGHT_SALE,
         ];
 
         if ($order->sessionUuid !== null && $order->sessionUuid !== '') {
@@ -274,6 +308,13 @@ final class NmiPayload
         if ($order->followOn) {
             $fields['field_4'] = '1';
         }
+
+        // `field_5` (the plan's next renewal date) is never sent: the synced
+        // plan row carries only its first payment and settlement
+        // ({@see \AsterMD\Storefront\Catalog\SubscriptionPlans}), never its
+        // cadence, so this storefront has no renewal date to state without
+        // guessing one. Omitted rather than invented -- `sales` already reads
+        // a missing `field_5` as unknown, not as a particular date.
 
         // `sales` reads only the coupon's own EMR id, never the raw typed
         // code -- there is no field reserved for it, so sending it anywhere
