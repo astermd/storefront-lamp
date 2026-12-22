@@ -108,6 +108,13 @@ use AsterMD\Storefront\Payment\CheckoutChamp\CheckoutChampAuthorizeMode;
 use AsterMD\Storefront\Payment\CheckoutChamp\CheckoutChampCredentials;
 use AsterMD\Storefront\Payment\CheckoutChamp\CheckoutChampRefusingTransport;
 use AsterMD\Storefront\Payment\CheckoutChamp\CheckoutChampWireLog;
+use AsterMD\Storefront\Payment\Nmi\NmiAdapter;
+use AsterMD\Storefront\Payment\Nmi\NmiApiFactory;
+use AsterMD\Storefront\Payment\Nmi\NmiCredentials;
+use AsterMD\Storefront\Payment\Nmi\NmiCurlClient;
+use AsterMD\Storefront\Payment\Nmi\NmiHttpClient;
+use AsterMD\Storefront\Payment\Nmi\NmiRefusingTransport;
+use AsterMD\Storefront\Payment\Nmi\NmiWireLog;
 use AsterMD\Storefront\Payment\Stripe\StripeAdapter;
 use AsterMD\Storefront\Payment\Stripe\StripeApiFactory;
 use AsterMD\Storefront\Payment\Stripe\StripeCredentials;
@@ -883,6 +890,28 @@ final class AppFactory
                 // Where the bank sends the buyer back after a verification
                 // that left the page (`[14.22]`).
                 rtrim((string) $config->get('app.url', ''), '/') . CheckoutService::CONFIRM_PATH,
+            ));
+
+            // The fourth. No vendored client package exists for this one, so
+            // its own transport interface lives beside its adapter rather
+            // than under `vendor/astermd/*` — see NmiRequest's docblock.
+            $registry->register('nmi', static fn (): PaymentAdapter => new NmiAdapter(
+                NmiCredentials::fromChannelConfig(
+                    (array) $config->get('channel.generated.payment_processor.config', []),
+                ),
+                new NmiApiFactory(
+                    (static function () use ($config, $rootDir): ?NmiHttpClient {
+                        $inner = $config->get('app.env') === 'test' ? new NmiRefusingTransport() : null;
+
+                        if ($config->get('app.debug.wire_log') !== true) {
+                            return $inner;
+                        }
+
+                        return new NmiWireLog($inner ?? new NmiCurlClient(), $rootDir . '/storage/logs/nmi-wire.log');
+                    })(),
+                ),
+                $c->get(OperatorLog::class),
+                $c->get(CouponGateway::class),
             ));
 
             return $registry;

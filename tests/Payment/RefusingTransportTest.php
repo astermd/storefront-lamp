@@ -76,6 +76,20 @@ final class RefusingTransportTest extends TestCase
         ],
     ];
 
+    /** The fourth, whose client has no vendored package and so declares its own transport interface too. */
+    private const array NMI_CHANNEL = [
+        'channel' => ['id' => 'refusing-transport-test-channel', 'name' => 'Refusing Transport Test'],
+        'payment_processor' => [
+            'provider_category' => 'nmi',
+            'name' => 'Refusing Transport Test Processor',
+            'config' => [
+                'api_endpoint' => 'https://sandbox.nmi.com/api',
+                'private_api_key' => 'not-a-real-key',
+                'public_key' => 'not-a-real-key',
+            ],
+        ],
+    ];
+
     public function testEveryRegisteredProviderIsFencedAndNotJustTheFirstOne(): void
     {
         // The fence has to be per adapter, because each provider's client
@@ -86,7 +100,12 @@ final class RefusingTransportTest extends TestCase
         // Asserted by resolving each registered category and requiring the
         // innermost transport to refuse, rather than by naming the classes: a
         // third provider registered without a fence fails here.
-        $channels = ['vrio' => self::VRIO_CHANNEL, 'checkout_champ' => self::CHECKOUT_CHAMP_CHANNEL, 'stripe' => self::STRIPE_CHANNEL];
+        $channels = [
+            'vrio' => self::VRIO_CHANNEL,
+            'checkout_champ' => self::CHECKOUT_CHAMP_CHANNEL,
+            'stripe' => self::STRIPE_CHANNEL,
+            'nmi' => self::NMI_CHANNEL,
+        ];
 
         // The list above is written by hand, so it is held to the registry: a
         // provider registered without a channel here is one this case never
