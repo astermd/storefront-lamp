@@ -983,3 +983,70 @@ cart, and both appear in the `cart_initiated` / `cart_update` events on the
 session timeline. The total is stored exactly as sent, so the conversion from
 cents happens before it leaves the storefront, as item 4 requires for the
 checkout totals.
+
+## The fourth payment provider (NMI)
+
+### 39. `amount` and `unit_cost` are JSON numbers; the other three providers' are strings
+
+`/v5/payments/sale` and `/v5/payments/auth` reject a quoted money value — the
+field is typed `number` in NMI's own schema, not `string` as the first three
+providers all take it. `NmiPayload::decimal()` returns a PHP `float` for
+exactly this reason; the three-provider pattern of `number_format(...)` as a
+string is the one shape this provider does not accept.
+
+### 40. The transaction reference is `id`; the decline reason is `response_text`
+
+NMI's v5 REST shape is not its older Classic API's field names, which several
+third-party examples still show: the reference a later capture, void or
+merchant-initiated charge cites is `TransactionResponse.id`, and the
+buyer-facing decline text is `response_text`. `transaction_id`,
+`transactionid` and `responsetext` are not fields this endpoint returns.
+
+### 41. A decline is still HTTP 200; only a request-level fault changes the envelope shape
+
+An approval and a card decline both answer HTTP 200 with a `TransactionResponse`
+body, distinguished only by `response` (`"1"` approved, `"2"` declined, `"3"`
+error) — matching what NMI's schema documents and what a third-party playground
+session separately confirmed. A fault in the request itself (bad credentials,
+a field NMI refuses outright) answers HTTP 400/401/403 with a completely
+different `ErrorResponse` shape instead — `type`, `error_code`, `message`,
+`ref_id`, `details` — with none of `TransactionResponse`'s fields, not even
+`response`. `NmiOutcome` reads the body's `response` field for the verdict and
+never the HTTP status; an envelope with no `response` field at all (the second
+shape) degrades to the same generic decline as a `"3"`, since nothing in it is
+safe to show a buyer.
+
+### 42. `GET /payments/{id}` requires a numeric id, even for a reachability probe
+
+A non-numeric `id` is refused before authentication is even checked — `400
+E_INVALID_SUBMISSION`, `"fieldName":"transaction_id","message":"The value must
+be numeric"` — so a probe id has to look like a real one to get past input
+validation at all. Past that, the two outcomes that matter for a reachability
+check are clean and distinct: a well-formed id that cannot exist answers `404
+E_RESOURCE_NOT_FOUND` with good credentials, and the same request with a bad
+private key answers `401 E_AUTHENTICATION_MISSING` instead. `NmiAdapter::ping()`
+sends an 18-digit random numeric id and treats exactly `404` as healthy.
+
+### 43. A sandbox account refuses to email any address but its own
+
+`/payments/sale` with `add_to_vault` and a `billing_address.email` that is not
+the sandbox account's own registered address answers `403
+E_ACCESS_DENIED — "Sandbox accounts can only send emails to their own email
+address"`. The request itself is otherwise accepted — tokenization, the body
+shape, and authentication all succeed — so this reads as a plain decline
+through `NmiOutcome` (no `response` field, `error_code` as the raw status)
+rather than as a configuration error, and is easy to mistake for a rejected
+test card. A sandbox run needs the merchant's own account email in the billing
+address to reach a genuine `response: "1"` approval.
+
+### 44. `sales` routes fulfilment off NMI's own `shipping_address`, with no billing fallback
+
+The EMR's NMI suborder parser reads fulfilment routing state from NMI's
+`shipping_address` block alone; it never falls back to `billing_address` when
+shipping is absent. An order with billing and shipping the same address but no
+separate `shipping_address` block reaches `sales` with a `shipping_address` of
+`null`, and routing then has no state to route on and fails
+`fulfillment_route_not_found` even though the buyer typed one and
+`billing_address` carries it. `NmiPayload::forOrder()` sends `shipping_address`
+unconditionally now, built from the buyer's own delivery address rather than
+from `$buyer->billing`, matching how Stripe and CheckoutChamp already send it.

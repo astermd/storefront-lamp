@@ -57,7 +57,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class SyncCommand extends Command
 {
     /** Providers whose payment the storefront creates and names its plan in -- the EMR's storefront gateways. */
-    private const array PLAN_PROVIDERS = ['stripe'];
+    private const array PLAN_PROVIDERS = ['stripe', 'nmi'];
 
     /** `callable` cannot be a promoted-property type in PHP, so it is normalised to `?\Closure` in the constructor body. */
     private readonly ?\Closure $validator;
@@ -244,8 +244,9 @@ final class SyncCommand extends Command
      * assigned to the channel that can be sold), so they come from the same
      * response as the catalog. Only for a provider whose payment carries its
      * plan back to the EMR -- a gateway the storefront creates the payment on
-     * (Stripe). A CRM's orders name no plan, so on its channel every product is
-     * sold one-off, which is what this catalog meant before plans existed.
+     * (Stripe, NMI). A CRM's orders name no plan, so on its channel every
+     * product is sold one-off, which is what this catalog meant before plans
+     * existed.
      *
      * @param array<string, mixed> $data the `data` subtree of a Channel Details response
      * @return list<array<string, mixed>>
