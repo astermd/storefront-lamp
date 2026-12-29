@@ -96,8 +96,11 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
     /** @var \Closure(): ?string the visitor's own user agent, for the treatment sync's attribution */
     private readonly \Closure $userAgent;
 
-    /** @var \Closure(): ?string the buyer's address, resolved lazily so this class never holds journey state */
+    /** @var \Closure(): ?string the buyer's email, resolved lazily so this class never holds journey state */
     private readonly \Closure $buyerEmail;
+
+    /** @var \Closure(): ?string the buyer's delivery address as one line, resolved the same way */
+    private readonly \Closure $buyerAddress;
 
     /**
      * @param \Closure(): ?string $utmSource the journey's first-touch source, resolved lazily so this class never holds journey state
@@ -106,6 +109,7 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
      * @param (\Closure(): ?string)|null $userAgent injected so a test does not read the ambient request
      * @param ?VerificationGateway $verification asked what it already established, not asked to establish anything
      * @param (\Closure(): ?string)|null $buyerEmail the journey's buyer, resolved on use because the journey is request-scoped
+     * @param (\Closure(): ?string)|null $buyerAddress the journey's delivery address, for the same reason
      */
     public function __construct(
         private readonly ClientFactory $clients,
@@ -119,8 +123,10 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
         ?\Closure $userAgent = null,
         private readonly ?VerificationGateway $verification = null,
         ?\Closure $buyerEmail = null,
+        ?\Closure $buyerAddress = null,
     ) {
         $this->buyerEmail = $buyerEmail ?? static fn (): ?string => null;
+        $this->buyerAddress = $buyerAddress ?? static fn (): ?string => null;
 
         $this->userAgent = $userAgent ?? static function (): ?string {
             // The SDK forwards this verbatim so the import is attributed to the
@@ -442,35 +448,48 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
     }
 
     /**
-     * What this storefront has actually verified about the buyer.
+     * What this storefront has actually verified about the buyer, one key
+     * per check.
      *
-     * **Only what was checked, and never a row of falses.** `address` is false
-     * because no address has ever been verified here —
-     * {@see VerificationGateway::normaliseAddress()} has no caller — so sending
-     * the block on an unverified email would fill both fields with things that
-     * did not happen. A journey with nothing verified sends no `verification`
-     * key at all.
+     * **A key is sent only for a check that ran.** `address` is the
+     * provider's verdict either way -- true when it resolved the address,
+     * false when it did not -- and is left out when the check could not run,
+     * because false would assert a failure nobody observed. A journey with
+     * nothing to report sends no `verification` key at all.
      *
-     * **Only a literal true counts.** `emailIsDeliverable()` answers null when
-     * the check could not run, and a null passes checkout validation without
-     * verifying anything: on this storefront's own credential the whole
-     * verification resource is refused, so null is the common case rather than
-     * the rare one. The gateway memoises, so this second read costs no round
-     * trip.
+     * **`email` is sent only when true.** A false email verdict refuses the
+     * order at checkout ({@see BuyerValidator}), so one reaching here would
+     * mean the verdict changed between two reads, and that is not a fact
+     * about the buyer. `emailIsDeliverable()` answers null when the check
+     * could not run, which on a credential without the verification grant is
+     * the common case rather than the rare one. The gateway memoises both
+     * checks, so this second read costs no round trip in the checkout
+     * request.
      *
-     * @return array{email: bool, address: bool}|null
+     * @return array{email?: bool, address?: bool}|null
      */
     private function verificationBlock(): ?array
     {
-        $email = trim((string) (($this->buyerEmail)() ?? ''));
-
-        if ($email === '' || $this->verification === null || !$this->verification->isEnabled()) {
+        if ($this->verification === null || !$this->verification->isEnabled()) {
             return null;
         }
 
-        return $this->verification->emailIsDeliverable($email) === true
-            ? ['email' => true, 'address' => false]
-            : null;
+        $block = [];
+
+        $email = trim((string) (($this->buyerEmail)() ?? ''));
+        if ($email !== '' && $this->verification->emailIsDeliverable($email) === true) {
+            $block['email'] = true;
+        }
+
+        $address = trim((string) (($this->buyerAddress)() ?? ''));
+        if ($address !== '') {
+            $verdict = $this->verification->addressIsDeliverable($address);
+            if ($verdict !== null) {
+                $block['address'] = $verdict;
+            }
+        }
+
+        return $block === [] ? null : $block;
     }
 
     public function upsellOffered(?string $sessionUuid, string $slug, string $name, ?string $productId = null): void

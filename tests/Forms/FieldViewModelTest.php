@@ -343,4 +343,12 @@ final class FieldViewModelTest extends TestCase
             self::assertFileIsReadable($directory . $template, "{$type} maps to a missing partial: {$template}");
         }
     }
+
+    public function testAStoredIsoDateIsShownInThePickersOrder(): void
+    {
+        $raw = ['fieldId' => 'dob', 'name' => 'dob', 'type' => 'picker-date', 'label' => 'Date of birth'];
+
+        self::assertSame('01 / 23 / 2001', self::viewModel($raw, '2001-01-23')['value']);
+        self::assertSame('23/01/2001', self::viewModel($raw, '23/01/2001')['value'], 'not a date: shown back as typed');
+    }
 }

@@ -243,6 +243,11 @@ final class FieldViewModel
             return self::valueList($answer);
         }
 
+        // Stored as an ISO date, shown in the order the picker writes.
+        if ($field->type === FieldTypes::PICKER_DATE && is_scalar($answer)) {
+            return DateAnswer::display((string) $answer);
+        }
+
         return $answer ?? '';
     }
 

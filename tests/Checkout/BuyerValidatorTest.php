@@ -45,6 +45,11 @@ final class BuyerValidatorTest extends TestCase
                 throw new \LogicException('The disabled gateway was called.');
             }
 
+            public function addressIsDeliverable(string $address): ?bool
+            {
+                throw new \LogicException('The disabled gateway was called.');
+            }
+
             public function normaliseAddress(string $address): ?array
             {
                 throw new \LogicException('The disabled gateway was called.');
@@ -68,6 +73,11 @@ final class BuyerValidatorTest extends TestCase
             public function emailIsDeliverable(string $email): ?bool
             {
                 return $this->deliverable;
+            }
+
+            public function addressIsDeliverable(string $address): ?bool
+            {
+                return null;
             }
 
             public function normaliseAddress(string $address): ?array

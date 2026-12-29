@@ -56,4 +56,18 @@ final class DateAnswerTest extends TestCase
         self::assertNull(DateAnswer::iso('28-02-2026'));
         self::assertNull(DateAnswer::iso('02/28/26'));
     }
+
+    public function testAStoredDateGoesBackIntoTheBoxInThePickersOrder(): void
+    {
+        self::assertSame('01 / 23 / 2001', DateAnswer::display('2001-01-23'));
+        self::assertSame('01 / 23 / 2001', DateAnswer::display('1/23/2001'));
+    }
+
+    public function testSomethingThatIsNotADateGoesBackExactlyAsTyped(): void
+    {
+        // A day-first entry is not a date in this field's order; showing it
+        // back unchanged is what lets the visitor see and fix it.
+        self::assertSame('23/01/2001', DateAnswer::display('23/01/2001'));
+        self::assertSame('', DateAnswer::display(''));
+    }
 }

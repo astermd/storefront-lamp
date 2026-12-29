@@ -25,6 +25,11 @@ final class NullVerificationGateway implements VerificationGateway
         return null;
     }
 
+    public function addressIsDeliverable(string $address): ?bool
+    {
+        return null;
+    }
+
     public function normaliseAddress(string $address): ?array
     {
         return null;

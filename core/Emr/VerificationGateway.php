@@ -27,6 +27,16 @@ interface VerificationGateway
     /** True, false, or null when the check could not be run. */
     public function emailIsDeliverable(string $email): ?bool;
 
+    /**
+     * Whether the provider resolved this address as valid: true, false, or
+     * null when the check could not be run.
+     *
+     * Read, not enforced: the provider answers false for a real building
+     * with no apartment number, so a false here is reported on the order and
+     * never refuses one.
+     */
+    public function addressIsDeliverable(string $address): ?bool;
+
     /** @return array<string, string>|null the normalised address, or null when the check could not be run */
     public function normaliseAddress(string $address): ?array;
 

@@ -146,6 +146,25 @@ final class BuyerDetails
     }
 
     /**
+     * The delivery address as one line, the shape the EMR's address check
+     * reads -- `350 5th Ave, New York, NY 10118` -- or an empty string when
+     * there is no street to check.
+     */
+    public function deliveryAddress(): string
+    {
+        if ($this->addressLine === '') {
+            return '';
+        }
+
+        $region = trim($this->territory . ' ' . $this->postalCode);
+
+        return implode(', ', array_filter(
+            [$this->addressLine, $this->city, $region],
+            static fn (string $part): bool => $part !== '',
+        ));
+    }
+
+    /**
      * The same buyer as the payment adapter's contract wants them.
      *
      * The conversion lives here rather than in the service so the field-name

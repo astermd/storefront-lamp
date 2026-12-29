@@ -173,4 +173,15 @@ final class AnswerSetTest extends TestCase
 
         self::assertSame($set->all(), AnswerSet::fromArray($set->all())->all());
     }
+
+    public function testAPostedDateIsStoredAsAnIsoDate(): void
+    {
+        $definition = Definition::fromArray(['pages' => [['pageId' => 'p1', 'order' => 0, 'fields' => [
+            ['fieldId' => 'dob', 'name' => 'dob', 'type' => 'picker-date', 'label' => 'Date of birth'],
+        ]]]]);
+
+        self::assertSame('2001-01-23', AnswerSet::empty()->merge(['dob' => '01 / 23 / 2001'], $definition)->value('dob'));
+        self::assertSame('2001-01-23', AnswerSet::empty()->merge(['dob' => '2001-01-23'], $definition)->value('dob'));
+        self::assertSame('23/01/2001', AnswerSet::empty()->merge(['dob' => '23/01/2001'], $definition)->value('dob'), 'not a date in this order: kept for the validator to refuse');
+    }
 }

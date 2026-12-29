@@ -165,6 +165,10 @@ final class AnswerSet
      * and reformatting here would replace what the visitor typed with our
      * idea of it — losing a leading zero, a trailing decimal point, or the
      * partial entry they are still mid-way through.
+     *
+     * A date is the exception, and is stored as `YYYY-MM-DD` because the box's
+     * `MM / DD / YYYY` is a display format, not a value: see {@see DateAnswer}.
+     * One that does not parse is kept as typed, for the validator to refuse.
      */
     private static function coerce(Field $field, mixed $value): mixed
     {
@@ -183,6 +187,10 @@ final class AnswerSet
 
         if ($field->isBoolean()) {
             return self::toBool($value);
+        }
+
+        if ($field->type === FieldTypes::PICKER_DATE && is_scalar($value)) {
+            return DateAnswer::iso((string) $value) ?? (string) $value;
         }
 
         return is_scalar($value) ? (string) $value : '';

@@ -6,6 +6,63 @@ must say the same thing. `bin/console --version` reads `composer.json`, so it is
 not a fourth copy to keep in step. An update is applied by copying files, so every entry
 names exactly which ones changed.
 
+## [0.0.10]
+
+Intake dates go to the EMR as `YYYY-MM-DD` and are shown as
+`MM / DD / YYYY`. A date that is not a real month-first date is refused
+instead of being sent as typed. The treatment sync reports whether the
+delivery address was verified. No dependency, database, configuration or
+theme changes.
+
+### Intake dates are stored and sent as `YYYY-MM-DD`
+
+A `picker-date` answer is stored on the journey as an ISO date and shown in
+the box as `MM / DD / YYYY`. The intake submission and the lead both carry
+it as `YYYY-MM-DD`, for example `"dob": "2001-01-23"`, and a date already in
+that form from anywhere else is shown the same way.
+
+**Fixed:** nothing validated a date, so a day-first entry such as
+`23/01/2001` reached the EMR as typed. It is now refused with "*Label* must
+be a real date, as MM / DD / YYYY.", and the box keeps what was typed so it
+can be corrected. A length or pattern a form author set on a date field is
+tested against the `MM / DD / YYYY` form, so a pattern written for the box
+still matches.
+
+A journey stored before this release still holds the typed form. The
+intake submission and the lead convert it on the way out, as before.
+
+With `INTAKE_RENDERER=js-engine`, the hosted engine now receives date
+answers as `YYYY-MM-DD` in its initial values.
+
+- `core/Forms/DateAnswer.php` (`display()`), `core/Forms/AnswerSet.php`,
+  `core/Forms/AnswerValidator.php`, `core/Forms/FieldViewModel.php`,
+  `core/Forms/AnswerEncoder.php`, and tests
+
+### The treatment sync reports address verification
+
+With `EMR_VERIFY_ADDRESS=true`, the treatment sync checks the buyer's
+delivery address with the platform's address check and reports the result
+in its `verification` block: `address: true` when the address is valid,
+`address: false` when it is not, and no `address` key when the check could
+not run. `email` is still sent only when true, and a sync with nothing
+verified still sends no `verification` key. Before, the block carried
+`address: false` whenever it was sent.
+
+The check never stops an order. The provider answers `valid: false` for a
+real building with no apartment number, so a false verdict is reported and
+nothing more.
+
+`VerificationGateway` gains `addressIsDeliverable(string $address): ?bool`.
+A checkout with its own implementation of the interface must add it.
+`EmrCheckoutEventReporter` takes an optional last argument, a closure that
+returns the buyer's delivery address.
+
+- `core/Emr/VerificationGateway.php`, `core/Emr/EmrVerificationGateway.php`,
+  `core/Emr/NullVerificationGateway.php`,
+  `core/Checkout/EmrCheckoutEventReporter.php`,
+  `core/Checkout/BuyerDetails.php` (`deliveryAddress()`),
+  `core/Bootstrap/AppFactory.php`, and tests
+
 ## [0.0.9]
 
 A Stripe checkout sells a variant the channel has not mapped to a Stripe
