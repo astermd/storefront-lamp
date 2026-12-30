@@ -129,11 +129,8 @@ final class ForwardReconciliation
                 $aged[] = ['reference' => $row['provider_reference'], 'placed_at' => $row['placed_at']];
             }
 
-            // Grouped by session because the EMR accumulates a session's orders
-            // into one treatment record: recorded, five times now, that two
-            // calls for two orders and one call for both leave the same single
-            // record with both references on it. One call per order would reach
-            // the same place the expensive way.
+            // Grouped by session so a session's orders go oldest first, which
+            // puts the main order ahead of its upsells.
             $batches[(string) $row['session_uuid']][] = $row['provider_reference'];
         }
 
@@ -144,9 +141,13 @@ final class ForwardReconciliation
 
         if ($apply) {
             foreach ($batches as $sessionUuid => $references) {
-                $this->syncBatch($sessionUuid, $references);
-
                 foreach ($references as $reference) {
+                    // One order per call. The EMR saves none of a request's
+                    // orders when it refuses one, so an order whose details it
+                    // will never accept would hold back the others on every
+                    // sweep. Separate calls still land on one treatment record.
+                    $this->syncOrder((string) $sessionUuid, $reference);
+
                     if ($this->wasStamped($reference)) {
                         ++$synced;
                         continue;
@@ -218,24 +219,22 @@ final class ForwardReconciliation
     }
 
     /**
-     * One session's batch, with the whole containment contract around it.
+     * One order's sync, with the whole containment contract around it.
      *
      * The port is documented never to throw and this catches anyway: `[20.1]`
      * is a property this job has to hold on its own, not one it borrows from an
      * implementation it does not choose. The provider's message is never
      * logged, for the reason the reporting boundary gives -- it is built from
      * the EMR's own text and this payload carries order references (`[20.6]`).
-     *
-     * @param list<string> $references
      */
-    private function syncBatch(string $sessionUuid, array $references): void
+    private function syncOrder(string $sessionUuid, string $reference): void
     {
         try {
-            $this->events->treatmentsSynced($sessionUuid, $references);
+            $this->events->treatmentsSynced($sessionUuid, [$reference]);
         } catch (\Throwable $e) {
-            $this->log->warning('reconcile.batch_failed', [
+            $this->log->warning('reconcile.order_failed', [
                 'session' => $sessionUuid,
-                'orders' => count($references),
+                'reference' => $reference,
                 'exception' => $e::class,
                 'status' => $e->getCode(),
             ]);

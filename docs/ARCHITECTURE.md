@@ -561,7 +561,7 @@ never creates the constraint — so foreign keys are declared as table-level cla
 | --- | --- |
 | `sessions` | one row per analytics session: `session_uuid` (PK), `opportunity_id`, `journey_state` JSON, `attribution` JSON, `created_at`, `updated_at` |
 | `orders` | `session_uuid` (nullable FK), `provider_reference`, `anchor_slug`, `amount_cents`, `discount_cents`, `currency`, `status`, `treatment_reference`, `verification_status` / `verification_at`, buyer name/email/territory, `payment_method`, `card_last_four`, `promotion_code`, `idempotency_key`, `provider_category`, `is_upsell`, `placed_at` |
-| `order_lines` | `order_id` FK, `slug`, `name`, `kind`, `provider_offer`, `provider_item`, `unit_price_cents`, `quantity`, `sent_to_provider` |
+| `order_lines` | `order_id` FK, `slug`, `name`, `kind`, `provider_offer`, `provider_item`, `unit_price_cents`, `quantity`, `sent_to_provider`, and the EMR's own `emr_product_id`, `emr_variant_id`, `plan_id` |
 | `order_consents` | `order_id` FK, `consent_key`, `granted`, `copy_version`, `copy_shown`, `recorded_at` — the copy as shown, not a reference to it |
 | `events` | append-only local audit trail: `session_uuid`, `name`, `payload` JSON, `created_at` |
 | `checkout_attempts` | `idempotency_key` (**UNIQUE**), `session_key`, `state`, `outcome`, `created_at`, `completed_at` |
@@ -1073,7 +1073,8 @@ Three things the other providers do here, Stripe hands to the EMR:
   `plans` lists them by id, and `plan` is the first, the default the variant is priced on. The
   buyer picks among them at checkout; the cart line keeps the choice (`CartLine::$planId`), and
   `Domain\VariantPlans` is the one reader the price, the order line and the settlement all
-  resolve it through. Only on a Stripe channel: a CRM's orders name no plan. A line on a plan
+  resolve it through. Stripe and NMI carry the plan in the payment; Vrio and CheckoutChamp orders
+  carry it in the treatment sync (`Checkout\TreatmentOrder`). A line on a plan
   is named by the plan alone and makes the order a `cycle`. A plan that holds its first payment
   makes the order hold under the same rule as any other hold: only for a cart with a
   prescription line, since a doctor's approval is what captures it.

@@ -4,23 +4,46 @@
 is the one place that imports a settled order into the EMR, via the SDK's
 `Treatments::sync()` (`vendor/astermd/sdk/src/Resource/Treatments.php`). It
 runs at checkout, at the receipt page for any order an upsell added after the
-first, and from the reconciliation sweep (`bin/console reconcile`) for
+first, and from the reconciliation sweep (`bin/console emr:reconcile`) for
 anything those two missed. All three call sites build the same body.
 
 ---
 
-## The body is one shape, not two
+## `order_ids` depends on the provider
 
-There is no `order_type` field, no subscription flag, and no product or plan
-data anywhere in this request. The EMR resolves what kind of order each id
-names — straight sale or subscription — from the order itself, at the
-aggregator, once it has the id; this payload only has to name the session and
-the orders, and say how they were paid for:
+`TreatmentOrder::entry()` (`core/Checkout/TreatmentOrder.php`) builds each
+entry from the local order row, so all three call sites send the same details.
+
+**Stripe and NMI** orders are plain references. The EMR reads what was bought
+from the payment itself:
+
+```json
+"order_ids": ["pi_3Qk0example"]
+```
+
+**Vrio and CheckoutChamp** orders are objects that say what was bought. The
+EMR answers `422 treatments.purchase.missing` for one sent as a plain
+reference:
 
 ```json
 {
   "session_id": "4f1b6f2a-8c3d-4e6a-9b7f-2d5e8a1c6f30",
-  "order_ids": ["34660"],
+  "order_ids": [
+    {
+      "order_id": "34660",
+      "order_type": "straight_sale",
+      "items": [
+        {
+          "product_id": "6a1c28f05f315cee0e41c360",
+          "variant_id": "6a1c28f05f315cee0e41c361",
+          "quantity": 2,
+          "unit_amount": 4500,
+          "name": "Product A"
+        }
+      ],
+      "coupon": "FLAT20"
+    }
+  ],
   "utm_source": "google",
   "payment": {
     "type": "credit_card",
@@ -30,6 +53,25 @@ the orders, and say how they were paid for:
   "verification": { "email": true, "address": false }
 }
 ```
+
+| Field | Carries |
+|---|---|
+| `order_type` | `cycle` when any line is sold on a subscription plan, otherwise `straight_sale` |
+| `items[].plan_id` | the plan, for a line sold on one; such a line names no product |
+| `items[].product_id`, `variant_id` | the EMR's ids, for any other line; `variant_id` is left out for a product without variants |
+| `items[].unit_amount` | one unit's price in **integer cents, before any discount** |
+| `coupon` | the code the buyer applied; absent without one |
+| `upsell` | `true` on a post-purchase upsell; absent otherwise |
+
+The EMR works the discount out as the sum of `unit_amount × quantity` less
+what was charged, so a discounted `unit_amount` would hide it. Lines the
+provider was never told about (`order_lines.sent_to_provider = 0`) are left
+out. `next_renewal_at` is optional and never sent: the synced plan carries no
+cadence to work one out from.
+
+The EMR refuses an order synced again with different details
+(`treatments.purchase.mismatch`). That is why the ids are stored on
+`order_lines` at checkout instead of being looked up again.
 
 Sent as `POST /treatments/sync` with a `User-Agent` header (the buyer's own,
 or the order row's stored one on a session-less sweep, or `AsterMD-Storefront`
@@ -51,7 +93,8 @@ sent `null` or empty, when there is nothing to say:
 
 ## Where a straight sale and a subscription actually differ
 
-**Not in which fields appear — in `payment.pre_auth` and what rides with it.**
+**In `order_type` and the item ids for a CRM order, above, and in
+`payment.pre_auth` for every provider.**
 `pre_auth` is `true` exactly when the order settled in authorize mode rather
 than capture (`SettlementPolicy::forLines()`,
 `core/Checkout/SettlementPolicy.php`): the money was held, not taken. A
@@ -70,7 +113,7 @@ to report about a reservation):
 ```json
 {
   "session_id": "4f1b6f2a-8c3d-4e6a-9b7f-2d5e8a1c6f30",
-  "order_ids": ["34660"],
+  "order_ids": ["pi_3Qk0example"],
   "utm_source": "google",
   "payment": {
     "type": "credit_card",
@@ -89,7 +132,15 @@ dollars (never cents — see below):
 ```json
 {
   "session_id": "5a0c8b24-2bad-408b-87c2-e6e6c089fcdd",
-  "order_ids": ["34787"],
+  "order_ids": [
+    {
+      "order_id": "34787",
+      "order_type": "cycle",
+      "items": [
+        { "plan_id": "6b10aa20c4d5e6f708192a3b", "quantity": 1, "unit_amount": 12000, "name": "Product A" }
+      ]
+    }
+  ],
   "utm_source": "facebook",
   "payment": {
     "type": "credit_card",
@@ -113,15 +164,18 @@ whichever path records it; it is not a different shape of this payload.
   later takes an upsell at the receipt page batches both references into one
   call — this is a batching behaviour of the session, unrelated to whether
   either order is a subscription.
-- **Money is always decimal dollars, never cents**, and only in
-  `pre_auth_amount` — this is the one money field this particular payload
-  carries. `Totals::dollars()` is the one-way exit; the EMR accepts a cents
-  integer verbatim where it documents a float, so a skipped conversion reports
-  a hold at a hundred times its size and nothing downstream complains.
+- **This payload carries money in two units.** `items[].unit_amount` is integer
+  cents, the storefront's own unit, sent as it is. `payment.pre_auth_amount` is
+  decimal dollars and goes through `Totals::dollars()`. The EMR accepts either
+  number in either field without complaining, so a mix-up is a hundredfold
+  error that nothing downstream reports.
+- **One refused order refuses the whole request.** The EMR saves none of the
+  orders in it. `emr:reconcile` therefore sends one order per call.
 - **A failed sync never blocks or un-settles the order.** This is a
-  swallow-and-log boundary (`checkout.treatment_sync_failed`); an order
+  swallow-and-log boundary (`checkout.treatment_sync_failed`, at error
+  level, with the EMR's error code); an order
   already charged at the aggregator stays charged whether or not the EMR
-  heard about it, and `bin/console reconcile` is what catches it up later.
+  heard about it, and `bin/console emr:reconcile` is what catches it up later.
 
 ---
 
@@ -149,7 +203,7 @@ Field by field (`NmiPayload::merchantDefinedFields()`):
 | Field | Carries | Sent |
 |---|---|---|
 | `field_1` | the literal `checkout` | always |
-| `field_2` | the literal `straight_sale` | always — see below |
+| `field_2` | `cycle` or `straight_sale` | always — see below |
 | `field_3` | the analytics session uuid | when the journey has one |
 | `field_4` | the literal `"1"` | only on a follow-on order — an upsell taken after the main order on the same journey |
 | `field_6` | the pricing system's own id for the applied coupon (an EMR ObjectId) | only when a promotion applied and resolved to a valid id — never the raw typed code |
@@ -183,13 +237,7 @@ shape, not a claim that all of these naturally occur on one order together:
 }
 ```
 
-**`field_2` is hardcoded to `straight_sale` because this provider never
-actually charges a subscription order at all.** `sales` answers a `cycle`
-order with `422 treatments.nmi.recurring_not_supported` today, and
-`NmiPayload` refuses to build the request in the first place when any line
-names a subscription plan (`lineItemsFor()` returns `null`, and the adapter
-declines the order before the call is made). So there is no second,
-subscription-shaped version of this metadata to show: every order this
-provider's charge call actually sends carries `field_2: straight_sale`,
-because a cart that carries a subscription line never reaches this call to
-begin with.
+**`field_2` is `cycle` when any line is sold on a subscription plan**, and
+`straight_sale` otherwise. A plan line is named `plan:{plan_id}` in
+`order_details.line_items` (`NmiPayload::lineItemsFor()`), any other line
+`{product_id}:{variant_id}`.

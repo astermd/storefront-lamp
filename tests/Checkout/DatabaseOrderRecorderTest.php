@@ -156,6 +156,37 @@ final class DatabaseOrderRecorderTest extends TestCase
         self::assertSame(['rx', 'otc'], array_column($lines, 'kind'));
     }
 
+    public function testTheEmrsOwnIdsReachTheLineSoALaterSyncCanNameIt(): void
+    {
+        $envelope = $this->envelope();
+        $line = $envelope->lines[0];
+        $named = new OrderLine(
+            slug: $line->slug,
+            name: $line->name,
+            providerOffer: $line->providerOffer,
+            providerItem: $line->providerItem,
+            unitPriceCents: $line->unitPriceCents,
+            quantity: $line->quantity,
+            emrProductId: 'emr-p',
+            emrVariantId: 'emr-v',
+            planId: 'emr-plan',
+        );
+
+        $this->recorder()->record(
+            new OrderEnvelope(...['lines' => [$named]] + get_object_vars($envelope)),
+            PlacementOutcome::placed('34660', 'approved'),
+            PaymentCredential::card(self::CARD, '12', '2030', '123'),
+            [],
+            'vrio',
+        );
+
+        $stored = $this->orders()->findByReference('34660')['lines'][0] ?? [];
+        self::assertSame(
+            ['emr-p', 'emr-v', 'emr-plan'],
+            [$stored['emr_product_id'] ?? null, $stored['emr_variant_id'] ?? null, $stored['plan_id'] ?? null],
+        );
+    }
+
     public function testAnUpsellOrderIsFlaggedAsOneAndACheckoutOrderIsNot(): void
     {
         // `[16.12]`: the column is what separates the money a buyer agreed to

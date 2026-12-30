@@ -23,7 +23,7 @@ final class OrderRepositoryTest extends TestCase
         $id = $repository->insert(
             $this->order(),
             [
-                ['slug' => 'tirz-5mg', 'name' => 'Tirzepatide 5mg', 'kind' => 'rx', 'provider_offer' => '92', 'provider_item' => '441', 'unit_price_cents' => 24900, 'quantity' => 1],
+                ['slug' => 'tirz-5mg', 'name' => 'Tirzepatide 5mg', 'kind' => 'rx', 'provider_offer' => '92', 'provider_item' => '441', 'unit_price_cents' => 24900, 'quantity' => 1, 'emr_product_id' => 'emr-p', 'emr_variant_id' => 'emr-v', 'plan_id' => 'emr-plan'],
                 ['slug' => 'anti-nausea-kit', 'name' => 'Anti-nausea kit', 'kind' => 'otc', 'provider_offer' => '92', 'provider_item' => '512', 'unit_price_cents' => 1900, 'quantity' => 2],
             ],
             [['key' => 'terms', 'granted' => true, 'copy_version' => 'abc', 'copy_shown' => 'I agree.', 'at' => '2026-08-24T00:00:00+00:00']],
@@ -56,6 +56,11 @@ final class OrderRepositoryTest extends TestCase
         self::assertSame('441', $order['lines'][0]['provider_item']);
         self::assertSame(24900, $order['lines'][0]['unit_price_cents']);
         self::assertSame(2, $order['lines'][1]['quantity']);
+
+        self::assertSame('emr-p', $order['lines'][0]['emr_product_id']);
+        self::assertSame('emr-v', $order['lines'][0]['emr_variant_id']);
+        self::assertSame('emr-plan', $order['lines'][0]['plan_id']);
+        self::assertNull($order['lines'][1]['plan_id'], 'a line sold one-off has no plan');
 
         self::assertSame(
             [['key' => 'terms', 'granted' => true, 'copy_version' => 'abc', 'copy_shown' => 'I agree.', 'at' => '2026-08-24T00:00:00+00:00']],

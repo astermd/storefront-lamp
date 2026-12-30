@@ -130,7 +130,7 @@ final class DatabaseOrderRecorder implements OrderRecorder
      * what a clinician has to review. Inferring it from the price would be a
      * guess in that same record.
      *
-     * @return array{slug: string, name: string, kind: string, provider_offer: ?string, provider_item: ?string, unit_price_cents: int, quantity: int, sent_to_provider: bool}
+     * @return array{slug: string, name: string, kind: string, provider_offer: ?string, provider_item: ?string, unit_price_cents: int, quantity: int, sent_to_provider: bool, emr_product_id: ?string, emr_variant_id: ?string, plan_id: ?string}
      */
     private static function line(OrderLine $line): array
     {
@@ -143,6 +143,11 @@ final class DatabaseOrderRecorder implements OrderRecorder
             'unit_price_cents' => $line->unitPriceCents,
             'quantity' => $line->quantity,
             'sent_to_provider' => $line->isChargeable(),
+            // What the treatment sync names this line by, long after the cart
+            // and possibly the catalog it came from are gone.
+            'emr_product_id' => $line->emrProductId,
+            'emr_variant_id' => $line->emrVariantId,
+            'plan_id' => $line->planId,
         ];
     }
 

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1f18e23dcb5cdf9ec71fbad3884ec4d1",
+    "content-hash": "b7c6087aa59dae7f77dcecb7f0301621",
     "packages": [
         {
             "name": "astermd/checkoutchamp-client",
@@ -66,16 +66,16 @@
         },
         {
             "name": "astermd/sdk",
-            "version": "v0.0.10",
+            "version": "v0.0.11",
             "source": {
                 "type": "git",
                 "url": "https://github.com/astermd/php-sdk.git",
-                "reference": "4741c64cf9b64eabe36d8179cbb709f261690027"
+                "reference": "99b8b13cd366f3d6bd52bcde74d8deabcaaa62fa"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/astermd/php-sdk/zipball/4741c64cf9b64eabe36d8179cbb709f261690027",
-                "reference": "4741c64cf9b64eabe36d8179cbb709f261690027",
+                "url": "https://api.github.com/repos/astermd/php-sdk/zipball/99b8b13cd366f3d6bd52bcde74d8deabcaaa62fa",
+                "reference": "99b8b13cd366f3d6bd52bcde74d8deabcaaa62fa",
                 "shasum": ""
             },
             "require": {
@@ -126,7 +126,7 @@
                 "issues": "https://github.com/astermd/php-sdk/issues",
                 "source": "https://github.com/astermd/php-sdk"
             },
-            "time": "2026-11-30T13:02:36+00:00"
+            "time": "2026-12-30T08:16:47+00:00"
         },
         {
             "name": "astermd/vrio-client",

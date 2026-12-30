@@ -327,6 +327,18 @@ final class FullFunnelUpsellTest extends TestCase
             $this->treatmentSyncBatches(),
         );
 
+        // The upsell says it is one, and what it sold, in the EMR's own ids.
+        $orders = $this->lastTreatmentSyncOrders();
+        self::assertSame('34660', $orders[0]['order_id'] ?? null);
+        self::assertArrayNotHasKey('upsell', $orders[0]);
+        self::assertTrue($orders[1]['upsell'] ?? null);
+        foreach ($orders as $order) {
+            self::assertNotSame([], $order['items']);
+            foreach ($order['items'] as $item) {
+                self::assertNotEmpty($item['plan_id'] ?? $item['product_id'] ?? null, 'every item is named');
+            }
+        }
+
         // `[4.15]`–`[4.17]`, `[17.7]`: the journey is gone and the receipt is not.
         $torn = $this->durableState();
         self::assertNull($torn->reusableCredential(), 'the charge authority does not outlive the journey');
@@ -1241,6 +1253,7 @@ final class FullFunnelUpsellTest extends TestCase
         return [
             'tirzepatide' => [
                 'slug' => 'tirzepatide',
+                'emr_product_id' => '6a1c28f05f315cee0e41c360',
                 'name' => 'Tirzepatide',
                 'kind' => 'rx',
                 'teleform_id' => self::TELEFORM,
@@ -1251,6 +1264,7 @@ final class FullFunnelUpsellTest extends TestCase
             ],
             self::FIRST_OFFER => [
                 'slug' => self::FIRST_OFFER,
+                'emr_product_id' => '6a1c28f05f315cee0e41c370',
                 'name' => 'Wellness Pack',
                 'kind' => 'otc',
                 'price_cents' => 1299,
@@ -1258,6 +1272,7 @@ final class FullFunnelUpsellTest extends TestCase
             ],
             self::SECOND_OFFER => [
                 'slug' => self::SECOND_OFFER,
+                'emr_product_id' => '6a1c28f05f315cee0e41c380',
                 'name' => 'Sleep Kit',
                 'kind' => 'otc',
                 'price_cents' => 2400,
@@ -1404,6 +1419,20 @@ final class FullFunnelUpsellTest extends TestCase
 
     // ------------------------------------------------------------- assertions
 
+    /** @return list<array<string, mixed>> the `order_ids` of the last `treatments/sync` call */
+    private function lastTreatmentSyncOrders(): array
+    {
+        $orders = [];
+
+        foreach ($this->emr->requests as $request) {
+            if (str_contains($request->getUri()->getPath(), '/treatments/sync')) {
+                $orders = json_decode((string) $request->getBody(), true, 512, JSON_THROW_ON_ERROR)['order_ids'];
+            }
+        }
+
+        return $orders;
+    }
+
     /**
      * The order references each `treatments/sync` call carried, in order.
      *
@@ -1424,56 +1453,17 @@ final class FullFunnelUpsellTest extends TestCase
             /** @var array<string, mixed> $payload */
             $payload = json_decode($body->getContents(), true, 512, JSON_THROW_ON_ERROR);
 
-            $references = [];
-            foreach (self::referencesIn($payload) as $reference) {
-                $references[] = $reference;
-            }
+            // A CRM order is an object saying what was bought; any other is
+            // the bare reference.
+            $references = array_map(
+                static fn (string|array $order): string => is_array($order) ? (string) $order['order_id'] : $order,
+                $payload['order_ids'],
+            );
 
             $batches[] = $references;
         }
 
         return $batches;
-    }
-
-    /**
-     * Every string in a sync payload that looks like an order reference.
-     *
-     * The SDK owns the field name, and pinning it here would make this file
-     * fail on an upgrade that has nothing to do with the funnel — so the lists
-     * in the payload are flattened and the references are read out of them.
-     *
-     * **Lists only, and that is the whole precision of it.** The order ids are
-     * the payload's list of numeric strings; its *objects* describe other
-     * things entirely, and one of them is a card's six-digit bin, which is
-     * indistinguishable from a reference by shape alone. Descending into them
-     * read a bin as an order.
-     *
-     * @param  array<mixed>  $payload
-     * @return list<string>
-     */
-    private static function referencesIn(array $payload): array
-    {
-        $found = [];
-
-        foreach ($payload as $value) {
-            if (is_array($value)) {
-                if (!array_is_list($value)) {
-                    continue;
-                }
-
-                foreach (self::referencesIn($value) as $nested) {
-                    $found[] = $nested;
-                }
-
-                continue;
-            }
-
-            if (is_string($value) && preg_match('/^\d{4,}$/', $value) === 1) {
-                $found[] = $value;
-            }
-        }
-
-        return $found;
     }
 
     /** @return list<array<string, mixed>> */

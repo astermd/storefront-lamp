@@ -332,7 +332,7 @@ final class EmrCheckoutEventReporterTest extends TestCase
 
         self::assertNotNull($row);
         self::assertNull($row['treatment_reference'], 'the null column is what a reconciliation sweep looks for');
-        self::assertSame('checkout.treatment_sync_failed', $this->log->lastWarning()['event'] ?? null);
+        self::assertSame('checkout.treatment_sync_failed', $this->log->lastError()['event'] ?? null);
     }
 
     public function testASuccessfulSyncStampsTheEmrTreatmentIdentifierRatherThanTheProviderReference(): void
@@ -484,12 +484,70 @@ final class EmrCheckoutEventReporterTest extends TestCase
 
         $reporter->treatmentsSynced(self::SESSION, ['34788']);
 
-        self::assertSame('checkout.treatment_sync_failed', $this->log->lastWarning()['event'] ?? null);
+        self::assertSame('checkout.treatment_sync_failed', $this->log->lastError()['event'] ?? null);
         self::assertNotContains(
             'checkout.treatments_synced',
             $this->localEvents(),
             'a trail row claiming the EMR was told would be false',
         );
+    }
+
+    public function testAVrioOrderIsSyncedWithWhatWasBoughtAndRepeatsIdentically(): void
+    {
+        // The receipt batch and the sweep sync an order again, and the EMR
+        // refuses a repeat whose details differ, so both bodies are pinned.
+        $this->seedPurchase('34788', 'vrio');
+        $expected = [[
+            'order_id' => '34788',
+            'order_type' => 'cycle',
+            'items' => [['plan_id' => '6b10aa20c4d5e6f708192a3b', 'quantity' => 1, 'unit_amount' => 12900, 'name' => 'Product A']],
+            'coupon' => 'FLAT20',
+        ]];
+
+        $reporter = $this->reporter();
+        $reporter->orderPlaced(self::SESSION, $this->totals(12900, 10900), 'card', ['34788']);
+        self::assertSame($expected, $this->bodyOf('/treatments/sync')['order_ids'] ?? null);
+
+        $this->reporter(userAgent: null)->treatmentsSynced(self::SESSION, ['34788']);
+        self::assertSame($expected, $this->bodyOf('/treatments/sync')['order_ids'] ?? null);
+    }
+
+    public function testAStripeOrderIsStillSyncedAsAPlainReference(): void
+    {
+        $this->seedPurchase('pi_1', 'stripe');
+
+        $this->reporter()->treatmentsSynced(self::SESSION, ['pi_1']);
+
+        self::assertSame(['pi_1'], $this->bodyOf('/treatments/sync')['order_ids'] ?? null);
+    }
+
+    public function testARefusedSyncLogsTheEmrsCodeAndTheOrdersItWasAbout(): void
+    {
+        $this->seedPurchase('34788', 'vrio');
+
+        $this->reporter(['/treatments/sync' => [422, [
+            'success' => false,
+            'message' => 'Order for ada@example.com is wrong',
+            'error' => [['message' => 'treatments.purchase.invalid']],
+        ]]])->treatmentsSynced(self::SESSION, ['34788']);
+
+        $context = $this->log->lastError()['context'] ?? [];
+        self::assertSame('treatments.purchase.invalid', $context['code'] ?? null);
+        self::assertSame(['34788'], $context['references'] ?? null);
+        self::assertSame(422, $context['status'] ?? null);
+    }
+
+    public function testFreeTextWhereTheCodeBelongsIsNotLogged(): void
+    {
+        $this->seedOrder('34788');
+
+        $this->reporter(['/treatments/sync' => [422, [
+            'success' => false,
+            'error' => [['message' => 'No card for ada@example.com']],
+        ]]])->treatmentsSynced(self::SESSION, ['34788']);
+
+        self::assertSame('checkout.treatment_sync_failed', $this->log->lastError()['event'] ?? null);
+        self::assertStringNotContainsString('No card for', $this->log->contents());
     }
 
     public function testEachUpsellEventCarriesTheProductIdentifierAndNameToTheEmr(): void
@@ -985,6 +1043,31 @@ final class EmrCheckoutEventReporterTest extends TestCase
         self::assertNotFalse($statement);
 
         return (array) json_decode((string) $statement->fetchColumn(), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /** An order on a plan with a coupon, as the checkout records one. */
+    private function seedPurchase(string $reference, string $provider): void
+    {
+        (new SessionRepository(fn (): \PDO => $this->pdo))->insert(self::SESSION, [], null);
+        (new OrderRepository(fn (): \PDO => $this->pdo))->insert([
+            'session_uuid' => self::SESSION,
+            'provider_reference' => $reference,
+            'anchor_slug' => 'product-a',
+            'amount_cents' => 10900,
+            'discount_cents' => 2000,
+            'promotion_code' => 'FLAT20',
+            'currency' => 'USD',
+            'status' => 'placed',
+            'provider_category' => $provider,
+        ], [[
+            'slug' => 'product-a',
+            'name' => 'Product A',
+            'unit_price_cents' => 12900,
+            'quantity' => 1,
+            'emr_product_id' => '6a1c28f05f315cee0e41c360',
+            'emr_variant_id' => '6a1c28f05f315cee0e41c361',
+            'plan_id' => '6b10aa20c4d5e6f708192a3b',
+        ]], []);
     }
 
     /** The `orders` row carries a foreign key to `sessions`, so the journey has to exist first. */
