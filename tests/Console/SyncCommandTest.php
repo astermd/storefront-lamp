@@ -419,15 +419,19 @@ final class SyncCommandTest extends TestCase
 
     /**
      * The channel's assigned subscriptions come with its details, and on a
-     * Stripe channel the variant a plan sells is sold on that plan at its first
-     * payment. On a CRM's channel the same data sells everything one-off.
+     * channel whose orders can name a plan the variant a plan sells is sold on
+     * that plan at its first payment. On any other the same data sells
+     * everything one-off.
      */
-    public function testAStripeChannelSellsItsAssignedPlansAndACrmChannelDoesNot(): void
+    public function testAChannelWhoseOrdersCanNameAPlanSellsItsAssignedPlans(): void
     {
         $variantId = '6a1c28245f315cee0e41c344';
 
-        self::assertSame(['6adf4668a103373c607b85a1', 9900, 4900], $this->syncedPlanOn('stripe', $variantId));
-        self::assertNull($this->syncedPlanOn('vrio', $variantId));
+        foreach (['stripe', 'nmi', 'vrio', 'checkout_champ'] as $provider) {
+            self::assertSame(['6adf4668a103373c607b85a1', 9900, 4900], $this->syncedPlanOn($provider, $variantId), $provider);
+        }
+
+        self::assertNull($this->syncedPlanOn('some_other_provider', $variantId));
     }
 
     /**

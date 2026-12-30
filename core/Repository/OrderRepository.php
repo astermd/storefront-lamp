@@ -81,7 +81,7 @@ final class OrderRepository
      * counted as part of the total the buyer agreed to on a form.
      *
      * @param array{session_uuid?: ?string, provider_reference: string, anchor_slug: string, amount_cents: int, currency: string, status: string, buyer_email?: ?string, buyer_name?: ?string, buyer_territory?: ?string, discount_cents?: int, promotion_code?: ?string, payment_method?: ?string, card_last_four?: ?string, idempotency_key?: ?string, provider_category?: ?string, placed_at?: ?string, is_upsell?: bool, settlement?: string} $order
-     * @param list<array{slug: string, name: string, kind?: string, provider_offer?: ?string, provider_item?: ?string, unit_price_cents: int, quantity: int, sent_to_provider?: bool}>                                                                                                                                            $lines
+     * @param list<array{slug: string, name: string, kind?: string, provider_offer?: ?string, provider_item?: ?string, unit_price_cents: int, quantity: int, sent_to_provider?: bool, emr_product_id?: ?string, emr_variant_id?: ?string, plan_id?: ?string}>                                                                                                                                            $lines
      * @param list<array{key: string, granted: bool, copy_version: string, copy_shown: string, at: string}>                                                                                                                                                                                                                     $consents in {@see \AsterMD\Storefront\Checkout\ConsentRecord::toArray()}'s shape
      */
     public function insert(array $order, array $lines, array $consents): int
@@ -136,8 +136,8 @@ final class OrderRepository
             $id = (int) $pdo->lastInsertId();
 
             $lineStatement = $pdo->prepare(
-                'INSERT INTO order_lines (order_id, slug, name, kind, provider_offer, provider_item, unit_price_cents, quantity, sent_to_provider)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'INSERT INTO order_lines (order_id, slug, name, kind, provider_offer, provider_item, unit_price_cents, quantity, sent_to_provider, emr_product_id, emr_variant_id, plan_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             );
             foreach ($lines as $line) {
                 $lineStatement->execute([
@@ -150,6 +150,9 @@ final class OrderRepository
                     (int) $line['unit_price_cents'],
                     (int) $line['quantity'],
                     ($line['sent_to_provider'] ?? true) === true ? 1 : 0,
+                    $line['emr_product_id'] ?? null,
+                    $line['emr_variant_id'] ?? null,
+                    $line['plan_id'] ?? null,
                 ]);
             }
 
@@ -187,7 +190,7 @@ final class OrderRepository
      * buyer sees on the receipt, what appears in the provider's dashboard, and
      * what a support call arrives quoting.
      *
-     * @return array{id: int, session_uuid: ?string, provider_reference: string, anchor_slug: string, amount_cents: int, currency: string, status: string, treatment_reference: ?string, buyer_email: ?string, buyer_name: ?string, buyer_territory: ?string, discount_cents: int, promotion_code: ?string, payment_method: ?string, card_last_four: ?string, idempotency_key: ?string, provider_category: ?string, placed_at: ?string, is_upsell: bool, settlement: string, created_at: string, updated_at: string, lines: list<array{slug: string, name: string, kind: string, provider_offer: ?string, provider_item: ?string, unit_price_cents: int, quantity: int, sent_to_provider: bool}>, consents: list<array{key: string, granted: bool, copy_version: string, copy_shown: string, at: string}>}|null
+     * @return array{id: int, session_uuid: ?string, provider_reference: string, anchor_slug: string, amount_cents: int, currency: string, status: string, treatment_reference: ?string, buyer_email: ?string, buyer_name: ?string, buyer_territory: ?string, discount_cents: int, promotion_code: ?string, payment_method: ?string, card_last_four: ?string, idempotency_key: ?string, provider_category: ?string, placed_at: ?string, is_upsell: bool, settlement: string, created_at: string, updated_at: string, lines: list<array{slug: string, name: string, kind: string, provider_offer: ?string, provider_item: ?string, unit_price_cents: int, quantity: int, sent_to_provider: bool, emr_product_id: ?string, emr_variant_id: ?string, plan_id: ?string}>, consents: list<array{key: string, granted: bool, copy_version: string, copy_shown: string, at: string}>}|null
      */
     public function findByReference(string $reference): ?array
     {
@@ -408,11 +411,12 @@ final class OrderRepository
         return (int) $statement->fetchColumn();
     }
 
-    /** @return list<array{slug: string, name: string, kind: string, provider_offer: ?string, provider_item: ?string, unit_price_cents: int, quantity: int, sent_to_provider: bool}> */
+    /** @return list<array{slug: string, name: string, kind: string, provider_offer: ?string, provider_item: ?string, unit_price_cents: int, quantity: int, sent_to_provider: bool, emr_product_id: ?string, emr_variant_id: ?string, plan_id: ?string}> */
     private function linesFor(int $orderId): array
     {
         $statement = $this->pdo()->prepare(
-            'SELECT slug, name, kind, provider_offer, provider_item, unit_price_cents, quantity, sent_to_provider
+            'SELECT slug, name, kind, provider_offer, provider_item, unit_price_cents, quantity, sent_to_provider,
+                    emr_product_id, emr_variant_id, plan_id
              FROM order_lines WHERE order_id = ? ORDER BY id ASC',
         );
         $statement->execute([$orderId]);
@@ -426,6 +430,10 @@ final class OrderRepository
             'unit_price_cents' => (int) $row['unit_price_cents'],
             'quantity' => (int) $row['quantity'],
             'sent_to_provider' => (int) $row['sent_to_provider'] === 1,
+            // Null on a row written before 0008, and `plan_id` on any line sold one-off.
+            'emr_product_id' => self::nullableString($row['emr_product_id'] ?? null),
+            'emr_variant_id' => self::nullableString($row['emr_variant_id'] ?? null),
+            'plan_id' => self::nullableString($row['plan_id'] ?? null),
         ], $statement->fetchAll());
     }
 

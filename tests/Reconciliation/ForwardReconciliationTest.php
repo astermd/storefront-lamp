@@ -136,18 +136,34 @@ final class ForwardReconciliationTest extends TestCase
         self::assertNull($this->treatmentReferenceOf('34660'));
     }
 
-    public function testOrdersOnOneSessionAreSentAsASingleBatchBecauseTheEmrAccumulatesThem(): void
+    public function testAnOrderTheEmrRefusesDoesNotHoldBackAnotherOnTheSameSession(): void
     {
-        // Recorded: one session's orders become one treatment record with every
-        // reference under `external_refs.vrio`. One call per order would be the
-        // same record, reached the expensive way.
+        // The EMR saves none of a request's orders when it refuses one, so a
+        // batch would leave the good order unsynced on every sweep.
+        $this->seedOrder('34787', self::ago(7200));
+        $this->seedOrder('34734', self::ago(3600));
+        $reporter = new RecordingTreatmentReporter($this->orders, failing: ['34787']);
+
+        $report = $this->sweep($reporter)->run(apply: true);
+
+        self::assertNull($this->treatmentReferenceOf('34787'));
+        self::assertSame('6a8c72619f9b46188233413b', $this->treatmentReferenceOf('34734'));
+        self::assertSame(1, $report->failed);
+        self::assertSame(1, $report->synced);
+    }
+
+    public function testOrdersOnOneSessionAreSentOneByOneOldestFirst(): void
+    {
         $this->seedOrder('34787', self::ago(7200));
         $this->seedOrder('34734', self::ago(3600));
         $reporter = new RecordingTreatmentReporter($this->orders);
 
         $report = $this->sweep($reporter)->run(apply: true);
 
-        self::assertSame([['session' => self::SESSION, 'references' => ['34787', '34734']]], $reporter->syncs);
+        self::assertSame([
+            ['session' => self::SESSION, 'references' => ['34787']],
+            ['session' => self::SESSION, 'references' => ['34734']],
+        ], $reporter->syncs);
         self::assertSame(2, $report->synced);
     }
 

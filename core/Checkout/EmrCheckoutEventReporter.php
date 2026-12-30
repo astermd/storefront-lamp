@@ -8,6 +8,7 @@ namespace AsterMD\Storefront\Checkout;
 
 use AsterMD\Sdk\AsterMDClient;
 use AsterMD\Sdk\Enum\CheckoutEvent;
+use AsterMD\Sdk\Exception\ApiException;
 use AsterMD\Storefront\Emr\ClientFactory;
 use AsterMD\Storefront\Emr\VerificationGateway;
 use AsterMD\Storefront\Payment\PaymentCredential;
@@ -354,6 +355,16 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
      * failed, would be false. The failure has its own line
      * (`checkout.treatment_sync_failed`) instead.
      *
+     * **Each order is described from its own row** ({@see TreatmentOrder}): a
+     * Vrio or CheckoutChamp order says what was bought, any other is its
+     * reference alone.
+     *
+     * **A failure is an error, not a warning.** The buyer has paid and no
+     * treatment exists. The EMR's own code goes with it -- a fixed identifier,
+     * never the free-text message (`[20.6]`) -- because most refusals here are
+     * about the order's details and no retry fixes those. The null left on the
+     * row is what `emr:reconcile` retries from.
+     *
      * @param list<string> $orderReferences
      */
     public function treatmentsSynced(?string $sessionUuid, array $orderReferences, ?PaymentDescriptor $payment = null): void
@@ -362,7 +373,13 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
             return;
         }
 
-        $userAgent = $this->userAgentFor($orderReferences);
+        $rows = $this->orderRows($orderReferences);
+        $orders = array_map(
+            static fn (string $reference, ?array $row): string|array => TreatmentOrder::entry($reference, $row),
+            $orderReferences,
+            $rows,
+        );
+        $userAgent = $this->userAgentFor($rows);
         $utmSource = ($this->utmSource)();
         $paymentBlock = $payment?->toArray();
         $verification = $this->verificationBlock();
@@ -372,7 +389,7 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
         // itself can be read when the EMR's answer does not explain itself.
         $this->log->block('/treatments/sync', array_filter([
             'session_id' => $sessionUuid,
-            'order_ids' => $orderReferences,
+            'order_ids' => $orders,
             'utm_source' => $utmSource,
             'payment' => $paymentBlock,
             'verification' => $verification,
@@ -382,18 +399,20 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
         try {
             $response = $this->client()->treatments()->sync(
                 $sessionUuid,
-                $orderReferences,
+                $orders,
                 $userAgent,
                 $utmSource,
                 $paymentBlock,
                 $verification,
             );
         } catch (\Throwable $e) {
-            $this->log->warning('checkout.treatment_sync_failed', [
+            $this->log->error('checkout.treatment_sync_failed', [
                 'session' => $sessionUuid,
+                'references' => $orderReferences,
                 'orders' => count($orderReferences),
                 'exception' => $e::class,
                 'status' => $e->getCode(),
+                'code' => self::errorCodeIn($e),
             ]);
 
             return;
@@ -412,6 +431,52 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
     }
 
     /**
+     * The local row behind each reference, null where there is none.
+     *
+     * A read that fails is logged and answered as null rather than thrown:
+     * this runs after the charge, and the reference can still be sent.
+     *
+     * @param list<string> $orderReferences
+     * @return list<array<string, mixed>|null>
+     */
+    private function orderRows(array $orderReferences): array
+    {
+        return array_map(function (string $reference): ?array {
+            try {
+                return $this->orders->findByReference($reference);
+            } catch (\Throwable $e) {
+                $this->log->error('checkout.treatment_order_unreadable', [
+                    'reference' => $reference,
+                    'exception' => $e::class,
+                    'status' => $e->getCode(),
+                ]);
+
+                return null;
+            }
+        }, $orderReferences);
+    }
+
+    /**
+     * The EMR's fixed error code, such as `treatments.purchase.missing`, or
+     * null when the answer carries none.
+     *
+     * Matched by shape: the same field holds free text on other answers, and
+     * that never reaches the log.
+     */
+    private static function errorCodeIn(\Throwable $error): ?string
+    {
+        if (!$error instanceof ApiException) {
+            return null;
+        }
+
+        $errors = $error->envelope()['error'] ?? null;
+        $first = is_array($errors) ? ($errors[0] ?? null) : null;
+        $code = is_array($first) ? ($first['message'] ?? null) : null;
+
+        return is_string($code) && preg_match('/^[a-z_]+(\.[a-z_]+)+$/', $code) === 1 ? $code : null;
+    }
+
+    /**
      * The `User-Agent` this import is attributed to.
      *
      * Required and non-empty: the SDK throws on an empty one, and that throw
@@ -426,9 +491,9 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
      * the honest last answer: it says this import came from the server, which
      * by then it did.
      *
-     * @param list<string> $orderReferences
+     * @param list<array<string, mixed>|null> $rows
      */
-    private function userAgentFor(array $orderReferences): string
+    private function userAgentFor(array $rows): string
     {
         $ambient = trim((string) (($this->userAgent)() ?? ''));
 
@@ -436,8 +501,8 @@ final class EmrCheckoutEventReporter implements CheckoutEventReporter
             return $ambient;
         }
 
-        foreach ($orderReferences as $reference) {
-            $stored = trim((string) ($this->orders->findByReference($reference)['user_agent'] ?? ''));
+        foreach ($rows as $row) {
+            $stored = trim((string) ($row['user_agent'] ?? ''));
 
             if ($stored !== '') {
                 return $stored;

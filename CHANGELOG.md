@@ -6,6 +6,93 @@ must say the same thing. `bin/console --version` reads `composer.json`, so it is
 not a fourth copy to keep in step. An update is applied by copying files, so every entry
 names exactly which ones changed.
 
+## [0.1.0]
+
+**Breaking for Vrio and CheckoutChamp.** The EMR no longer accepts a plain
+order id from these providers: the treatment sync must say what was bought,
+and an older storefront's orders are refused. Subscription plans now sell on
+their channels too. This release also adds NMI as a fourth payment provider.
+
+To update:
+
+1. Run `composer install` (requires `astermd/sdk` 0.0.11).
+2. Run `bin/console db:migrate`.
+3. Run `bin/console theme:sync`, read the diff, then run it with `--apply`. On
+   a Vrio or CheckoutChamp channel, **prices can change**; see "Subscription
+   plans" below.
+
+An order placed on Vrio or CheckoutChamp before this update and still not
+synced has none of the EMR's ids stored, so the EMR refuses it. No
+configuration changes.
+
+### The treatment sync says what was bought
+
+For Vrio and CheckoutChamp, each entry in `order_ids` is now an object: the
+order id, `order_type` (`cycle` when a line is sold on a plan, otherwise
+`straight_sale`), the items by the EMR's own plan, product and variant ids,
+the `coupon` code, and `upsell` on a post-purchase upsell. `unit_amount` is
+integer cents before any discount. Stripe and NMI orders are still sent as
+plain ids.
+
+`order_lines` gains `emr_product_id`, `emr_variant_id` and `plan_id`, so the
+receipt and `emr:reconcile` repeat exactly what the checkout sent. The EMR
+refuses a repeat with different details.
+
+- `core/Checkout/TreatmentOrder.php` (new),
+  `core/Checkout/EmrCheckoutEventReporter.php`,
+  `core/Checkout/DatabaseOrderRecorder.php`,
+  `core/Repository/OrderRepository.php`,
+  `database/migrations/0008_order_line_emr_ids.php` (new), `composer.json`,
+  `composer.lock`, `docs/TREATMENT-SYNC-PAYLOAD.md`,
+  `docs/INTEGRATION-NOTES.md`, and tests
+
+### Subscription plans on Vrio and CheckoutChamp channels
+
+`theme:sync` now puts a variant on the plans the EMR lists for it on these
+channels, as it already did for Stripe. The variant is then sold at the plan's
+first payment, checkout offers a choice when there are several plans, and the
+plan decides whether the first payment is held or taken. A plan with no charge
+on day 0 sells at $0.00.
+
+The EMR bills the renewals. A CRM offer that also recurs by itself would bill
+the customer twice.
+
+To keep selling a variant one-off, set its `plan` to `null` and restore its
+`price_cents` in `config/products.overrides.php`.
+
+- `core/Console/SyncCommand.php`, `docs/ARCHITECTURE.md`, and tests
+
+### A failed treatment sync is an error, and retried one order at a time
+
+`checkout.treatment_sync_failed` is logged at error level instead of warning,
+with the order references and the EMR's error code, such as
+`treatments.purchase.invalid`. `emr:reconcile` sends one order per call,
+because the EMR saves none of a request's orders when it refuses one. Its
+`reconcile.batch_failed` log line is now `reconcile.order_failed`.
+
+- `core/Checkout/EmrCheckoutEventReporter.php`,
+  `core/Reconciliation/ForwardReconciliation.php`, `docs/OPERATIONS.md`, and
+  tests
+
+### NMI is a fourth payment provider
+
+A channel whose payment provider is `nmi` takes cards through NMI's Payment
+Component on the checkout page, so card data never reaches the storefront. It
+supports charging at once or holding the payment, subscription plans, the
+EMR's coupons and post-purchase upsells. Every order saves the card in NMI's
+vault, which the EMR charges for later payments. The EMR also captures, voids
+and refunds: `bin/console payment:capture` refuses an NMI order.
+
+It needs `private_api_key`, `public_key` and `api_endpoint` in the channel's
+payment processor configuration, which `theme:sync` brings in.
+
+- `core/Payment/Nmi/` (new), `core/Bootstrap/AppFactory.php`,
+  `core/Console/SyncCommand.php`, `bin/console`, `theme/js/payment-nmi.js`
+  (new), `theme/js/vendor/nmi-payments-cdn.iife.js` (new),
+  `theme/templates/pages/checkout.twig`, `public/assets/build/`,
+  `docs/NMI-FRONTEND-SDK.md` (new), `docs/TREATMENT-SYNC-PAYLOAD.md` (new),
+  `docs/INTEGRATION-NOTES.md`, `CLAUDE.md`, and tests
+
 ## [0.0.10]
 
 Intake dates go to the EMR as `YYYY-MM-DD` and are shown as

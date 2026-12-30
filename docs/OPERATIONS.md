@@ -89,6 +89,12 @@ An order the EMR keeps refusing does **not** fail the run, and that is
 deliberate: re-running changes nothing about it, so a non-zero exit would page
 somebody on every run until a human acted.
 
+**Finding out why one is refused.** Each failed sync writes
+`checkout.treatment_sync_failed` at error level, with the order references and
+the EMR's `code`. `treatments.purchase.*`, `*.missing_plan` and
+`*.invalid_line_item` are about the order's details, and no retry fixes them.
+Orders are sent one per call, so a refused order never holds back another.
+
 **When it fails.** Exit 1 means the database, not the EMR. The failure line
 names the exception class and, for a driver error, its SQLSTATE — never the
 driver's message, because this command's stdout ends up in a mail spool and the

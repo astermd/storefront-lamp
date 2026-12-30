@@ -521,9 +521,9 @@ that holds it.
 vendor/bin/phpunit
 ```
 
-**2628 tests, 8953 assertions.** A full run takes about ten seconds.
+**2677 tests, 9157 assertions.** A full run takes about ten seconds.
 
-A clone that has not synced a catalog is green too, at 8831 assertions — the cases that
+A clone that has not synced a catalog is green too, at 8968 assertions — the cases that
 assert something about *the shipped catalog* fall back to
 `config/products.generated.example.php` through `tests/Support/ShippedCatalog.php`. The
 assertion count is lower only because the example catalog is smaller than a real channel.
@@ -594,7 +594,7 @@ tests/                   PHPUnit suite
 ## Version and license
 
 The version lives in `composer.json` and `package.json`, which must always agree with each
-other and with the release tag. This is **0.0.1**; `CHANGELOG.md` names the files each
+other and with the release tag. This is **0.1.0**; `CHANGELOG.md` names the files each
 release changed, because an update is applied by copying files rather than by a package
 manager.
 

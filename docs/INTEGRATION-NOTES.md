@@ -59,7 +59,10 @@ queries that column by value, and nothing should start.
 Related: **`sync()` is deduplicated per session.** Calling it repeatedly for
 the same session does not create a second clinical record. That is what makes
 the reconciliation sweep safe to run on a schedule and safe to overlap with
-itself.
+itself. A repeat has to carry the same details: a Vrio or CheckoutChamp order
+synced again with a different purchase answers `422
+treatments.purchase.mismatch`. A request with one refused order saves none of
+them.
 
 ### 2. `treatments()->list()` cannot be filtered at all
 
