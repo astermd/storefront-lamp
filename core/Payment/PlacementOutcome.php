@@ -70,6 +70,11 @@ namespace AsterMD\Storefront\Payment;
  * \AsterMD\Storefront\Checkout\CheckoutAttempt::encodeOutcome()} does not
  * carry it, the instrumentation does not log it, and a later request that
  * needs it again asks the adapter through {@see PaymentAdapter::resume()}.
+ *
+ * **`duplicateRefused` says a decline was about timing and not the card.** The
+ * provider took this charge for a repeat of one it had just approved and
+ * created nothing. Every caller may treat it as the decline it is; one that
+ * would otherwise stay silent, or blame the card, can ask.
  */
 final class PlacementOutcome
 {
@@ -93,6 +98,7 @@ final class PlacementOutcome
         public readonly ?string $providerCardExpiry = null,
         public readonly ?string $clientAction = null,
         public readonly ?string $providerCardLastFour = null,
+        public readonly bool $duplicateRefused = false,
     ) {
     }
 
@@ -123,9 +129,13 @@ final class PlacementOutcome
         );
     }
 
-    public static function declined(?string $reference, string $reason, ?string $rawStatus = null): self
-    {
-        return new self(self::DECLINED, $reference, $reason, $rawStatus, null);
+    public static function declined(
+        ?string $reference,
+        string $reason,
+        ?string $rawStatus = null,
+        bool $duplicateRefused = false,
+    ): self {
+        return new self(self::DECLINED, $reference, $reason, $rawStatus, null, duplicateRefused: $duplicateRefused);
     }
 
     /**

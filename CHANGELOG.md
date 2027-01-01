@@ -6,6 +6,31 @@ must say the same thing. `bin/console --version` reads `composer.json`, so it is
 not a fourth copy to keep in step. An update is applied by copying files, so every entry
 names exactly which ones changed.
 
+## [Unreleased]
+
+### A buyer is told when NMI refuses an upsell as a duplicate charge
+
+NMI refuses a charge for the same amount on the same card as one it approved
+minutes earlier, whatever the order id or product. Two upsells at one price
+accepted back to back hit this.
+
+**Fixed:** the second upsell was dropped and the buyer was told nothing. The
+next page now says the add-on was not added, that it was not charged for, and
+that the existing order is unaffected. The queue still advances, and every
+other upsell decline stays silent. At checkout the same refusal no longer asks
+the buyer to check their card details.
+
+The add-on is still not sold. Give upsells that can follow each other
+different prices, or have NMI change the account's duplicate checking.
+
+`PlacementOutcome` gains `duplicateRefused`, and `PlacementOutcome::declined()`
+takes it as an optional fourth argument. It defaults to false, so an adapter
+that does not set it is unaffected.
+
+- `core/Payment/Nmi/NmiOutcome.php`, `core/Payment/PlacementOutcome.php`,
+  `core/Upsell/UpsellService.php`, `core/Upsell/UpsellResult.php`,
+  `docs/INTEGRATION-NOTES.md`, and tests
+
 ## [0.1.0]
 
 **Breaking for Vrio and CheckoutChamp.** The EMR no longer accepts a plain

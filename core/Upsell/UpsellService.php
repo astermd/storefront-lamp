@@ -128,6 +128,17 @@ final class UpsellService
      */
     public const string UNQUOTED_NOTICE = 'We could not confirm this offer. Please take another look and try again.';
 
+    /**
+     * Shown when the provider refused the add-on as a repeat of a charge it had
+     * just approved. Takes the offer's product name.
+     *
+     * The card is fine and the buyer said yes, so silence would leave them
+     * believing they bought it. It says what did not happen, that no money
+     * moved and that what they already ordered stands, and it names no cause:
+     * the provider's matching rule is nothing a buyer can act on.
+     */
+    public const string NOT_ADDED_NOTICE = 'We couldn’t add %s to your order this time, and you have not been charged for it. Everything you have already ordered is unaffected. If you would still like to add it, please contact our support team.';
+
     /** The step this service belongs to, and the only key it asks the flow for. */
     private const string UPSELL_STEP = 'upsell';
 
@@ -631,7 +642,8 @@ final class UpsellService
      * Recorded locally with the provider's own status (`[16.12]`) and reported
      * as declined, then advanced. **No notice**: the order they came for is
      * unaffected, and a message saying a payment failed would send them looking
-     * for a problem with the order that succeeded.
+     * for a problem with the order that succeeded. The one exception is a charge
+     * refused as a duplicate, which {@see self::NOT_ADDED_NOTICE} explains.
      *
      * The reference is **not** added to the journey's placed-order list, which
      * is where this deviates from `[16.12]`'s literal wording. That list has no
@@ -680,7 +692,11 @@ final class UpsellService
 
         $this->answered($state, JourneyState::UPSELL_CHARGE_DECLINED);
 
-        return new UpsellResult($this->onwardPath($state), null, $outcome);
+        return new UpsellResult(
+            $this->onwardPath($state),
+            $outcome->duplicateRefused ? sprintf(self::NOT_ADDED_NOTICE, $upsell->name) : null,
+            $outcome,
+        );
     }
 
     /**
