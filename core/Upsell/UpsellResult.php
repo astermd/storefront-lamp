@@ -20,11 +20,13 @@ use AsterMD\Storefront\Payment\PlacementOutcome;
  * no credential at all — ends somewhere further forward. A future revision that
  * wanted to trap the buyer on an add-on would have to widen this type first.
  *
- * `$notice` is therefore for the two things the buyer can act on — a flood
- * refusal and a charge that may still be in flight — and for nothing else. A
- * declined add-on carries none: the order they completed is unaffected, and
- * telling them a charge failed invites them to go and fix something that is
- * not broken.
+ * `$notice` is therefore for what the buyer can act on — a flood refusal, an
+ * offer to look at again, a charge that may still be in flight. A declined
+ * add-on carries none: the order they completed is unaffected, and telling
+ * them a charge failed invites them to go and fix something that is not
+ * broken. The exception is an add-on the provider refused as a duplicate
+ * charge, where nothing is wrong with the card and silence would leave the
+ * buyer believing they had bought it.
  *
  * `$outcome` is what the provider said, for the caller that wants to log or
  * report it. Null on every path that never reached a provider, which is most

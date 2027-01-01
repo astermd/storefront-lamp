@@ -41,6 +41,10 @@ use AsterMD\Storefront\Support\CardScrubber;
  * refusal, on the same terms {@see \AsterMD\Storefront\Payment\CheckoutChamp\CheckoutChampOutcome}
  * withholds its own provider's field-map errors.
  *
+ * **A duplicate refusal is the one fault that gets its own words.** NMI refuses
+ * a charge whose amount and card match one it approved minutes earlier, and
+ * the generic text would send a buyer to re-check a card that just worked.
+ *
  * **There is no charge-reconciliation check here, and that is not an
  * oversight.** {@see \AsterMD\Storefront\Payment\ChargeDiscrepancy} exists
  * because a provider can compute its own total from a coupon, a campaign
@@ -59,6 +63,15 @@ use AsterMD\Storefront\Support\CardScrubber;
 final class NmiOutcome
 {
     public const string GENERIC_DECLINE = 'We could not complete your payment. Please check your card details and try again.';
+
+    /** Names no cause: the matching rule is the gateway's, and nothing a buyer can act on. */
+    public const string DUPLICATE_DECLINE = 'It looks like a payment was just made with this card, so we did not charge it again. If you have already received an order confirmation, there is nothing more to do. Otherwise, please wait a little while before trying again, or contact support.';
+
+    /** NMI's request-level refusal of a charge it takes for a repeat. */
+    private const string ERROR_DUPLICATE = 'E_DUPLICATE';
+
+    /** The processor's own version of the same refusal, as a `response_code`. */
+    private const string CODE_DUPLICATE_AT_PROCESSOR = '430';
 
     private const string RESPONSE_APPROVED = '1';
     private const string RESPONSE_DECLINED = '2';
@@ -110,6 +123,10 @@ final class NmiOutcome
         $rawStatus = self::text($envelope['response_code'] ?? null) ?? $verdict ?? self::text($envelope['error_code'] ?? null);
 
         if ($verdict !== self::RESPONSE_APPROVED) {
+            if ($rawStatus === self::ERROR_DUPLICATE || $rawStatus === self::CODE_DUPLICATE_AT_PROCESSOR) {
+                return PlacementOutcome::declined($reference, self::DUPLICATE_DECLINE, $rawStatus, duplicateRefused: true);
+            }
+
             return PlacementOutcome::declined($reference, self::reason($envelope, $verdict), $rawStatus);
         }
 
