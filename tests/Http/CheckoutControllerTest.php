@@ -621,6 +621,64 @@ final class CheckoutControllerTest extends TestCase
         self::assertSame(1, substr_count($body, '<form'), 'and the page is still one form');
     }
 
+    public function testADoseAlsoSoldOnceOffersBuyingOnceAboveItsPlanWithThePlanChosen(): void
+    {
+        $this->seedDoseSoldBothWays();
+
+        $body = (string) $this->app()->handle($this->get('/checkout/'))->getBody();
+
+        self::assertStringContainsString('Select Purchase Option', $body);
+        self::assertStringNotContainsString('Select Subscription', $body);
+        self::assertStringContainsString('One-time or subscription', $body, 'the dose picker says 0.5mg is sold both ways');
+        self::assertMatchesRegularExpression(
+            '/name="subscription\[semaglutide\]" value="one_time" data-select-option aria-pressed="false".*?One-time purchase.*?\$60\.00/s',
+            $body,
+        );
+        self::assertMatchesRegularExpression(
+            '/name="subscription\[semaglutide\]" value="plan-05mg" data-select-option aria-pressed="true"/',
+            $body,
+        );
+        self::assertLessThan(
+            strpos($body, 'value="plan-05mg"'),
+            strpos($body, 'value="one_time"'),
+            'buying once is listed first',
+        );
+    }
+
+    public function testChoosingToBuyOnceRepricesTheLineAndMarksItChosen(): void
+    {
+        $this->seedDoseSoldBothWays();
+        $app = $this->app();
+
+        $response = $this->post($app, '/checkout/subscription/', [
+            '_csrf' => $this->csrfToken($app),
+            'subscription' => ['semaglutide' => 'one_time'],
+        ] + $this->carriedFields());
+
+        self::assertSame(303, $response->getStatusCode());
+        $line = array_column($_SESSION['cart']['lines'], null, 'slug')['semaglutide'];
+        self::assertSame('one_time', $line['plan_id']);
+        self::assertSame(6000, $line['unit_price_cents']);
+
+        $body = (string) $app->handle($this->get('/checkout/'))->getBody();
+        self::assertMatchesRegularExpression('/value="one_time" data-select-option aria-pressed="true"/', $body);
+        self::assertMatchesRegularExpression('/value="plan-05mg" data-select-option aria-pressed="false"/', $body);
+    }
+
+    public function testBuyingOnceIsRefusedForADoseSoldOnlyOnPlans(): void
+    {
+        $this->seedSubscription('plan-monthly');
+        $app = $this->app();
+
+        $this->post($app, '/checkout/subscription/', [
+            '_csrf' => $this->csrfToken($app),
+            'subscription' => ['semaglutide' => 'one_time'],
+        ] + $this->carriedFields());
+
+        self::assertSame('plan-monthly', array_column($_SESSION['cart']['lines'], 'plan_id', 'slug')['semaglutide']);
+        self::assertStringContainsString(CartRules::UNKNOWN_SUBSCRIPTION, (string) $app->handle($this->get('/checkout/'))->getBody());
+    }
+
     public function testACartWithNoSubscriptionHasNoSubscriptionPicker(): void
     {
         $this->seedCart();
@@ -1007,6 +1065,19 @@ final class CheckoutControllerTest extends TestCase
         ]];
     }
 
+    /** Semaglutide on its 0.5mg dose, which the channel sells both ways, on its plan. */
+    private function seedDoseSoldBothWays(): void
+    {
+        $_SESSION['cart'] = ['session' => null, 'territory' => null, 'lines' => [
+            [
+                'slug' => 'semaglutide', 'name' => 'Semaglutide', 'kind' => 'rx',
+                'emr_product_id' => null, 'parent_slug' => null,
+                'quantity' => 1, 'unit_price_cents' => 5000,
+                'variant_id' => 's-05mg', 'plan_id' => 'plan-05mg',
+            ],
+        ]];
+    }
+
     /** Two prescriptions, each with a plan chosen (`[8.0f]`). */
     private function seedTwoPrescriptions(): void
     {
@@ -1138,10 +1209,20 @@ final class CheckoutControllerTest extends TestCase
                         'plan' => self::PLAN_2MG,
                         'plans' => [self::PLAN_2MG],
                     ],
+                    // Sold by the channel both ways: once at 60.00, or on its
+                    // plan at 50.00 first.
+                    [
+                        'id' => 's-05mg', 'name' => '0.5mg', 'price_cents' => 5000, 'provider' => ['offer_id' => '337', 'product_id' => '3420'],
+                        'one_time' => ['price_cents' => 6000],
+                        'plan' => self::PLAN_05MG,
+                        'plans' => [self::PLAN_05MG],
+                    ],
                 ],
             ],
         ]);
     }
+
+    private const array PLAN_05MG = ['id' => 'plan-05mg', 'name' => 'Sema subscription', 'description' => '', 'first_payment_cents' => 5000, 'settlement' => 'capture'];
 
     private const array PLAN_MONTHLY = ['id' => 'plan-monthly', 'name' => 'Monthly', 'description' => 'Renews every 30 days', 'first_payment_cents' => 10000, 'settlement' => 'authorize'];
 

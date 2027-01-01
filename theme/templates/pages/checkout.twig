@@ -458,7 +458,7 @@
             </span>
             <span>
               <span class="block text-sm font-semibold text-heading">{{ option.name }}</span>
-              <span class="block text-sm text-muted mt-1">{{ option.subscription ? 'Subscription' : 'Billed once' }}</span>
+              <span class="block text-sm text-muted mt-1">{{ option.subscription ? ((option.one_time ?? false) ? 'One-time or subscription' : 'Subscription') : 'Billed once' }}</span>
             </span>
           </span>
           <span class="shrink-0 text-sm font-semibold text-heading">{{ option.price_cents|money }}</span>
@@ -470,11 +470,15 @@
 
       <!-- ==================== SUBSCRIPTION SELECTOR ==================== -->
       {# The plans the chosen variant is sold on, under the variant picker so the
-         dose is chosen first. Each button names its own line as
-         `subscription[slug]`, as the variant picker's do. The price is the
-         plan's first payment: what this order charges, not what it renews at. #}
+         dose is chosen first, with buying once listed above them where the
+         channel also sells the variant that way (its `id` is `one_time`). Each
+         button names its own line as `subscription[slug]`, as the variant
+         picker's do. A plan's price is its first payment: what this order
+         charges, not what it renews at. #}
       {% if checkout.subscriptionChoices %}
-      <h2 class="{{ checkout.planChoices ? 'mt-8' : '' }} font-heading text-base font-bold sm:text-lg text-heading">Select Subscription</h2>
+      {% set oneTimeOffered = false %}
+      {% for subscription in checkout.subscriptionChoices %}{% for option in subscription.options %}{% if option.one_time ?? false %}{% set oneTimeOffered = true %}{% endif %}{% endfor %}{% endfor %}
+      <h2 class="{{ checkout.planChoices ? 'mt-8' : '' }} font-heading text-base font-bold sm:text-lg text-heading">{{ oneTimeOffered ? 'Select Purchase Option' : 'Select Subscription' }}</h2>
 
       {% for subscription in checkout.subscriptionChoices %}
       <p class="{{ loop.first ? 'mt-0.5' : 'mt-6' }} text-xs text-muted">{{ subscription.name }}{% if subscription.variant_name %} · {{ subscription.variant_name }}{% endif %}</p>

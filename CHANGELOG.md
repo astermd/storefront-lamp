@@ -6,6 +6,53 @@ must say the same thing. `bin/console --version` reads `composer.json`, so it is
 not a fourth copy to keep in step. An update is applied by copying files, so every entry
 names exactly which ones changed.
 
+## [Unreleased]
+
+### One-time and subscription for the same variant
+
+The EMR sells a variant one-off when its product is assigned to the channel,
+and on a subscription when a plan for it is assigned, and a channel can do
+both. The storefront used to keep only the subscription. Now each variant the
+channel sells one-off carries `one_time: {price_cents}`, and checkout's picker
+for such a variant is headed "Select Purchase Option". It lists "One-time
+purchase" first at that price, then the subscription plans, with the
+subscription still pre-selected, so every price shown before checkout is
+unchanged. A variant sold only one-off shows as before; one sold only on plans
+shows its plans.
+
+A one-time line is ordered on no plan, like any one-off line. Stripe and NMI
+send its amount and the EMR's product and variant ids, with no mapping needed.
+Vrio and CheckoutChamp charge the variant's existing `provider` mapping as a
+straight sale. An upsell of such a variant is charged at its one-time price.
+
+If a re-sync withdraws the purchase option a cart line is on (a plan, or
+buying once), the line is moved and re-priced. Checkout says so, and a submit
+stops once so the buyer sees the new total before paying.
+
+`config:validate` reports an override that leaves a variant sold neither way,
+or a malformed `one_time`, as an error. It warns about an upsell of a variant
+sold only on a subscription.
+
+To update: copy the files below, then run `bin/console theme:sync`, read the
+diff, and run it with `--apply`. Until you re-sync, the catalog behaves exactly
+as before. To stop offering a variant one-off, set its `one_time` to `null` in
+`config/products.overrides.php`.
+
+- `core/Catalog/CatalogBuilder.php`, `core/Catalog/CatalogValidator.php`,
+  `core/Domain/VariantPlans.php`, `core/Domain/CartRules.php`,
+  `core/Checkout/CheckoutService.php`, `core/Upsell/Upsells.php`,
+  `core/Console/ValidateCommand.php`
+- `theme/templates/pages/checkout.twig`
+- `config/products.overrides.php` (header only),
+  `config/products.generated.example.php`
+- `README.md`, `docs/ARCHITECTURE.md`, `CLAUDE.md`
+- tests: `tests/Catalog/CatalogBuilderTest.php`,
+  `tests/Catalog/CatalogValidatorTest.php`, `tests/Domain/VariantPlansTest.php`,
+  `tests/Domain/CartRulesTest.php`, `tests/Checkout/CheckoutServiceTest.php`,
+  `tests/Http/CheckoutControllerTest.php`, `tests/Upsell/UpsellsTest.php`,
+  `tests/Console/ValidateCommandPaymentTest.php`,
+  `tests/Payment/RedeclaredAdapter.php`
+
 ## [0.1.0]
 
 **Breaking for Vrio and CheckoutChamp.** The EMR no longer accepts a plain

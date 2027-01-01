@@ -239,8 +239,10 @@ final class CartRules
 
     /**
      * `[12.4]`: which of its variant's subscription plans a line is sold on,
-     * re-pricing it at that plan's first payment. A plan the line's variant is
-     * not sold on is refused rather than replaced by the default, for the
+     * re-pricing it at that plan's first payment -- or, with
+     * {@see VariantPlans::ONE_TIME}, buying it once at that price instead,
+     * where the channel sells the variant both ways. A plan the line's variant
+     * is not sold on is refused rather than replaced by the default, for the
      * reason a foreign variant is (`[12.9]`): the order would name a plan the
      * buyer was never shown.
      */
@@ -260,6 +262,49 @@ final class CartRules
         $line->unitPriceCents = self::priceFor($product, $line->variantId, $planId);
 
         return CartOutcome::accepted();
+    }
+
+    /**
+     * Moves every line whose stored choice the catalog no longer offers onto
+     * what it now resolves to, re-priced, and returns their names. That is a
+     * plan a re-sync retired, or buying once where the channel stopped
+     * selling the variant that way.
+     *
+     * Left alone, such a line is ordered on whatever
+     * {@see VariantPlans::chosen()} falls back to -- the default plan --
+     * while it still carries the price of the choice that went away, so the
+     * order would name one thing and charge for another. A line whose choice
+     * still stands is not touched, so a price it was given on purpose, an
+     * accepted order bump's, survives. So is a line whose variant is not known
+     * yet, or no longer exists: it has no choice to re-resolve.
+     *
+     * @return list<string>
+     */
+    public function refreshChoices(Cart $cart): array
+    {
+        $changed = [];
+
+        foreach ($cart->lines() as $line) {
+            if ($line->isChild() || $line->planId === null) {
+                continue;
+            }
+
+            $product = $this->catalog->product($line->slug);
+            if ($product === null || ($line->variantId !== null && self::variant($product, $line->variantId) === null)) {
+                continue;
+            }
+
+            $variant = self::pricedVariant($product, $line->variantId);
+            if ($variant === null || VariantPlans::stillOffered($variant, $line->planId)) {
+                continue;
+            }
+
+            $line->planId = self::planFor($product, $line->variantId, $line->planId);
+            $line->unitPriceCents = self::priceFor($product, $line->variantId, $line->planId);
+            $changed[] = $line->name;
+        }
+
+        return $changed;
     }
 
     /**
@@ -466,12 +511,20 @@ final class CartRules
      * `price_cents` -- where a deployment's override of that price must keep
      * winning, as it did before a plan could be chosen.
      *
+     * Bought once by the buyer's choice, on a variant also sold on plans, is
+     * neither: `price_cents` holds the default plan's first payment there, so
+     * the price buying once costs has to be asked for.
+     *
      * @param array<string, mixed> $variant
      */
     private static function planPrice(array $variant, ?string $planId): ?int
     {
         $plan = VariantPlans::chosen($variant, $planId);
         $default = VariantPlans::of($variant)[0] ?? null;
+
+        if ($plan === null && $default !== null) {
+            return VariantPlans::oneTimePriceCents($variant);
+        }
 
         if ($plan === null || $plan['id'] === ($default['id'] ?? null) || !is_int($plan['first_payment_cents'] ?? null)) {
             return null;
@@ -483,17 +536,16 @@ final class CartRules
     /**
      * The plan a line is on once its variant is known: the one it is already
      * on while that variant is still sold on it, otherwise the variant's
-     * default; null for a variant sold one-off, and for an Rx line whose
-     * variant is not chosen yet, which has no plan until it has a variant
-     * (`[12.9]`).
+     * default; bought once while the buyer chose that and the variant still
+     * offers it; null for a variant sold one-off only, and for an Rx line
+     * whose variant is not chosen yet, which has no plan until it has a
+     * variant (`[12.9]`).
      *
      * @param array<string, mixed> $product
      */
     private static function planFor(array $product, ?string $variantId, ?string $planId): ?string
     {
-        $plan = VariantPlans::chosen(self::pricedVariant($product, $variantId), $planId);
-
-        return is_string($plan['id'] ?? null) ? $plan['id'] : null;
+        return VariantPlans::choice(self::pricedVariant($product, $variantId), $planId);
     }
 
     /**

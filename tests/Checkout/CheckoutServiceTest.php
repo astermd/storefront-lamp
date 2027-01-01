@@ -24,6 +24,7 @@ use AsterMD\Storefront\Domain\Cart;
 use AsterMD\Storefront\Domain\CartLine;
 use AsterMD\Storefront\Domain\CartRules;
 use AsterMD\Storefront\Domain\ProductCatalog;
+use AsterMD\Storefront\Domain\VariantPlans;
 use AsterMD\Storefront\Emr\NullVerificationGateway;
 use AsterMD\Storefront\Forms\DefinitionCache;
 use AsterMD\Storefront\Forms\LeadWriter;
@@ -263,6 +264,148 @@ final class CheckoutServiceTest extends TestCase
         self::assertSame('plan-take', $view->subscriptionChoices[0]['chosen']);
         self::assertSame(['plan-hold', 'plan-take'], array_column($view->subscriptionChoices[0]['options'], 'id'));
         self::assertSame('Held until approved', $view->subscriptionChoices[0]['options'][0]['description']);
+    }
+
+    public function testBuyingOnceIsOfferedAboveThePlansWithTheSubscriptionStillChosen(): void
+    {
+        $service = $this->serviceThatPlaces();
+        $this->semaCart('6aab7c138747f8945d25dc5f', '6b2a4864f719cf5b19625bdd', 15000);
+
+        $view = $service->view();
+        $options = $view->subscriptionChoices[0]['options'] ?? [];
+
+        self::assertSame([VariantPlans::ONE_TIME, '6b2a4864f719cf5b19625bdd'], array_column($options, 'id'));
+        self::assertSame([true, false], array_column($options, 'one_time'));
+        self::assertSame([12000, 15000], array_column($options, 'price_cents'));
+        self::assertSame(CheckoutService::ONE_TIME_OPTION_NAME, $options[0]['name']);
+        self::assertSame('6b2a4864f719cf5b19625bdd', $view->subscriptionChoices[0]['chosen']);
+        self::assertNull($view->notice);
+    }
+
+    public function testTheDosePickerSaysWhichDosesAreSoldOnce(): void
+    {
+        $service = $this->serviceThatPlaces();
+        $this->subscriptionCart('plan-take');
+
+        // 1mg is on plans with no node (a catalog synced before it), 2mg is
+        // sold one-off: the legacy reading of each.
+        self::assertSame([false, true], array_column($service->view()->plans['options'] ?? [], 'one_time'));
+    }
+
+    public function testADoseSoldOnlyOnItsPlanIsOfferedNoOneTimeOption(): void
+    {
+        $service = $this->serviceThatPlaces();
+        $this->semaCart('6aab7c138747f8945d25dc61', '6b2a4864f719cf5b19625bdf', 18000);
+
+        self::assertSame(['6b2a4864f719cf5b19625bdf'], array_column($service->view()->subscriptionChoices[0]['options'] ?? [], 'id'));
+    }
+
+    public function testChoosingToBuyOnceMarksItChosenAndPricesTheLineAtItsOneTimePrice(): void
+    {
+        $service = $this->serviceThatPlaces();
+        $this->semaCart('6aab7c138747f8945d25dc5f', '6b2a4864f719cf5b19625bdd', 15000);
+
+        self::assertTrue($service->chooseSubscription('sema-care', VariantPlans::ONE_TIME)->accepted);
+
+        $view = $service->view();
+        self::assertSame(VariantPlans::ONE_TIME, $view->subscriptionChoices[0]['chosen']);
+        self::assertSame(12000, $this->cartStore->cart()->line('sema-care')?->unitPriceCents);
+    }
+
+    public function testAnOrderBoughtOnceIsOnNoPlanAndSettlesAsTheDeploymentDoes(): void
+    {
+        // The plan holds; a one-off line on a capturing deployment takes it.
+        $adapter = new ChallengingAdapter();
+        $service = $this->service(null, adapter: new RedeclaredAdapter($adapter, null, false, supportsAuthorizeCapture: true));
+        $this->semaCart('6aab7c138747f8945d25dc5f', VariantPlans::ONE_TIME, 12000);
+
+        $service->submit($this->buyer(), $this->card(), ['terms' => 'on']);
+
+        $line = $adapter->placed?->lines[0];
+        self::assertNull($line?->planId);
+        self::assertSame(12000, $line?->unitPriceCents);
+        self::assertSame('340', $line?->providerOffer);
+        self::assertSame(SettlementMode::Capture, $adapter->placed?->settlement);
+    }
+
+    public function testAVrioOrderBoughtOnceIsChargedThroughTheVariantsMappedOffer(): void
+    {
+        $service = $this->serviceThatPlaces();
+        $this->semaCart('6aab7c138747f8945d25dc5f', VariantPlans::ONE_TIME, 12000);
+
+        $result = $service->submit($this->buyer(), $this->card(), ['terms' => 'on']);
+
+        self::assertTrue($result->outcome->isPlaced());
+        $sent = (string) json_encode($this->transport->body(0));
+        self::assertStringContainsString('340', $sent);
+        self::assertStringContainsString('3947', $sent);
+    }
+
+    public function testAnOrderBoughtOnceOnAProviderThatPricesAtRuntimeNeedsNoMapping(): void
+    {
+        // Stripe and NMI name a line by the EMR's ids and send its amount:
+        // the 1mg dose has no provider mapping and is still charged, as a
+        // product and variant rather than a plan.
+        $adapter = new ChallengingAdapter();
+        $service = $this->service(null, adapter: new RedeclaredAdapter($adapter, null, false, supportsAuthorizeCapture: true, namesLinesByEmrIds: true));
+        $this->semaCart('6aab7c138747f8945d25dc60', VariantPlans::ONE_TIME, 9000);
+
+        $service->submit($this->buyer(), $this->card(), ['terms' => 'on']);
+
+        $line = $adapter->placed?->lines[0];
+        self::assertNotNull($line, 'the line was not refused as unmapped');
+        self::assertNull($line->planId);
+        self::assertSame('6a8c4a5af502d24457dccb47', $line->emrProductId);
+        self::assertSame('6aab7c138747f8945d25dc60', $line->emrVariantId);
+        self::assertSame(9000, $line->unitPriceCents);
+        self::assertTrue($line->isChargeable());
+    }
+
+    public function testTheSameDoseOnItsPlanIsStillOrderedOnThePlan(): void
+    {
+        $adapter = new ChallengingAdapter();
+        $service = $this->service(null, adapter: new RedeclaredAdapter($adapter, null, false, supportsAuthorizeCapture: true, namesLinesByEmrIds: true));
+        $this->semaCart('6aab7c138747f8945d25dc60', '6b2a4864f719cf5b19625bde', 15000);
+
+        $service->submit($this->buyer(), $this->card(), ['terms' => 'on']);
+
+        self::assertSame('6b2a4864f719cf5b19625bde', $adapter->placed?->lines[0]->planId);
+        self::assertSame(15000, $adapter->placed?->lines[0]->unitPriceCents);
+        self::assertSame(SettlementMode::Authorize, $adapter->placed?->settlement);
+    }
+
+    public function testAOneTimeChoiceTheChannelNoLongerOffersIsMovedAndSaidOnTheView(): void
+    {
+        $service = $this->serviceThatPlaces();
+        // 2mg is sold only on its plan, as a re-sync would leave a dose the
+        // channel stopped selling once.
+        $this->semaCart('6aab7c138747f8945d25dc61', VariantPlans::ONE_TIME, 14000);
+
+        $view = $service->view();
+
+        self::assertSame(sprintf(CheckoutService::PURCHASE_OPTION_CHANGED_NOTICE, 'Sema Care'), $view->notice);
+        $line = $this->cartStore->cart()->line('sema-care');
+        self::assertSame('6b2a4864f719cf5b19625bdf', $line?->planId, 'kept, not only shown');
+        self::assertSame(18000, $line?->unitPriceCents);
+    }
+
+    public function testASubmissionOnAnOptionNoLongerOfferedStopsBeforeAnythingIsCharged(): void
+    {
+        $adapter = new ChallengingAdapter();
+        $service = $this->service(null, adapter: new RedeclaredAdapter($adapter, null, false, supportsAuthorizeCapture: true));
+        $this->semaCart('6aab7c138747f8945d25dc61', VariantPlans::ONE_TIME, 14000);
+
+        $result = $service->submit($this->buyer(), $this->card(), ['terms' => 'on']);
+
+        self::assertSame(0, $adapter->placements);
+        self::assertSame('purchase_option_changed', $result->outcome->rawStatus);
+        self::assertSame(sprintf(CheckoutService::PURCHASE_OPTION_CHANGED_NOTICE, 'Sema Care'), $result->notice);
+        self::assertSame(18000, $result->totals->totalCents);
+
+        // Reviewed, the buyer submits again and it goes through on the plan.
+        $service->submit($this->buyer(), $this->card(), ['terms' => 'on']);
+        self::assertSame(1, $adapter->placements);
+        self::assertSame('6b2a4864f719cf5b19625bdf', $adapter->placed?->lines[0]->planId);
     }
 
     public function testThePaymentNoticeFollowsTheSubscriptionsPlan(): void
@@ -2220,7 +2363,50 @@ final class CheckoutServiceTest extends TestCase
                     ['id' => 'g-2mg', 'name' => '2mg', 'price_cents' => 15000, 'provider' => ['offer_id' => '337', 'product_id' => '3417']],
                 ],
             ],
+            // Sold by the channel both ways, as `theme:sync` writes it: 0.5mg
+            // once at the approved fixture's 120.00 beside a plan that takes
+            // 150.00 first; 1mg the same, but mapped to no provider offer, as
+            // a Stripe or NMI deployment leaves it; 2mg on its plan only.
+            'sema-care' => [
+                'slug' => 'sema-care',
+                'name' => 'Sema Care',
+                'kind' => 'otc',
+                'emr_product_id' => '6a8c4a5af502d24457dccb47',
+                'variants' => [
+                    [
+                        'id' => '6aab7c138747f8945d25dc5f', 'name' => '0.5mg', 'price_cents' => 15000, 'provider' => ['offer_id' => '340', 'product_id' => '3947'],
+                        'one_time' => ['price_cents' => 12000],
+                        'plan' => self::PLAN_SEMA,
+                        'plans' => [self::PLAN_SEMA],
+                    ],
+                    [
+                        'id' => '6aab7c138747f8945d25dc60', 'name' => '1mg', 'price_cents' => 15000, 'provider' => null,
+                        'one_time' => ['price_cents' => 9000],
+                        'plan' => self::PLAN_SEMA_1MG,
+                        'plans' => [self::PLAN_SEMA_1MG],
+                    ],
+                    [
+                        'id' => '6aab7c138747f8945d25dc61', 'name' => '2mg', 'price_cents' => 18000, 'provider' => ['offer_id' => '340', 'product_id' => '3949'],
+                        'plan' => self::PLAN_SEMA_2MG,
+                        'plans' => [self::PLAN_SEMA_2MG],
+                    ],
+                ],
+            ],
         ]);
+    }
+
+    private const array PLAN_SEMA = ['id' => '6b2a4864f719cf5b19625bdd', 'name' => 'Sema monthly', 'description' => '', 'first_payment_cents' => 15000, 'settlement' => 'authorize'];
+
+    private const array PLAN_SEMA_1MG = ['id' => '6b2a4864f719cf5b19625bde', 'name' => 'Sema 1mg monthly', 'description' => '', 'first_payment_cents' => 15000, 'settlement' => 'authorize'];
+
+    private const array PLAN_SEMA_2MG = ['id' => '6b2a4864f719cf5b19625bdf', 'name' => 'Sema 2mg monthly', 'description' => '', 'first_payment_cents' => 18000, 'settlement' => 'authorize'];
+
+    /** Replaces the booted cart with one line of the product sold both ways, on the given variant and choice. */
+    private function semaCart(string $variantId, ?string $planId, int $unitPriceCents): void
+    {
+        $cart = new Cart();
+        $cart->put(new CartLine('sema-care', 'Sema Care', 'otc', '6a8c4a5af502d24457dccb47', null, 1, $unitPriceCents, $variantId, $planId));
+        $this->cartStore->save($cart);
     }
 
     private const array PLAN_HOLD = ['id' => 'plan-hold', 'name' => 'Monthly', 'description' => 'Held until approved', 'first_payment_cents' => 12000, 'settlement' => 'authorize'];

@@ -45,6 +45,26 @@ final class UpsellsTest extends TestCase
             // No variants at all, which the recorded live channel does have:
             // orderable price, no provider identity.
             'sleep-kit' => ['slug' => 'sleep-kit', 'name' => 'Sleep Kit', 'kind' => 'otc', 'price_cents' => 2400],
+            // 0.5mg sold both once at 60.00 and on a plan taking 50.00 first,
+            // `price_cents` the plan's as CatalogBuilder writes it; 1mg only
+            // on its plan.
+            'glp-pen' => [
+                'slug' => 'glp-pen',
+                'name' => 'GLP Pen',
+                'kind' => 'otc',
+                'price_cents' => 5000,
+                'variants' => [
+                    [
+                        'id' => 'gp-05', 'name' => '0.5mg', 'price_cents' => 5000, 'provider' => ['offer_id' => '420', 'product_id' => '3700'],
+                        'one_time' => ['price_cents' => 6000],
+                        'plan' => ['id' => 'plan-05', 'name' => 'Monthly', 'first_payment_cents' => 5000, 'settlement' => 'capture'],
+                    ],
+                    [
+                        'id' => 'gp-1', 'name' => '1mg', 'price_cents' => 9000, 'provider' => ['offer_id' => '420', 'product_id' => '3701'],
+                        'plan' => ['id' => 'plan-1', 'name' => 'Monthly', 'first_payment_cents' => 9000, 'settlement' => 'capture'],
+                    ],
+                ],
+            ],
         ]);
     }
 
@@ -268,6 +288,31 @@ final class UpsellsTest extends TestCase
         self::assertSame(3299, $upsell->priceCents);
         self::assertSame('413', $upsell->providerOffer);
         self::assertSame('3601', $upsell->providerItem);
+    }
+
+    public function testAnUpsellOfAVariantAlsoSoldOnceIsPricedAtWhatBuyingItOnceCosts(): void
+    {
+        // An upsell is one charge on no plan, so the plan's first payment in
+        // `price_cents` is not its price.
+        foreach ([['variant_id' => 'gp-05'], []] as $named) {
+            $upsell = $this->upsells(['upsells' => [
+                'glp-pen' => $named + ['slug' => 'glp-pen', 'offer_after' => ['semaglutide']],
+            ]])->resolve('glp-pen');
+
+            self::assertSame(6000, $upsell?->priceCents, var_export($named, true));
+            self::assertSame('3700', $upsell?->providerItem);
+        }
+    }
+
+    public function testAnUpsellOfAVariantSoldOnlyOnAPlanKeepsItsPriceAndAnOverrideStillWins(): void
+    {
+        $upsells = $this->upsells(['upsells' => [
+            'glp-pen' => ['slug' => 'glp-pen', 'variant_id' => 'gp-1', 'offer_after' => ['semaglutide']],
+            'glp-pen-deal' => ['slug' => 'glp-pen', 'variant_id' => 'gp-05', 'offer_after' => ['semaglutide'], 'price_cents_override' => 4500],
+        ]]);
+
+        self::assertSame(9000, $upsells->resolve('glp-pen')?->priceCents);
+        self::assertSame(4500, $upsells->resolve('glp-pen-deal')?->priceCents);
     }
 
     public function testAnUpsellNamingAVariantTheProductDoesNotHaveIsUnresolvable(): void

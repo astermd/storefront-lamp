@@ -762,7 +762,10 @@ Checkout shows one plan picker per prescription; each picker's buttons post
 `plan[<slug>]=<variant>`, and the older `slug` + `variant_id` pair is still accepted. A line
 whose chosen variant the EMR sells on subscription plans gets a second picker beneath, listing
 those plans; its buttons post `subscription[<slug>]=<plan>` to `/checkout/subscription/`, which
-re-prices the line at the chosen plan's first payment (see "Plans" under Stripe below).
+re-prices the line at the chosen plan's first payment (see "Plans" under Stripe below). Where the
+channel also sells that variant one-off, the picker is headed "Select Purchase Option" and lists
+buying once first (`subscription[<slug>]=one_time`, at the variant's `one_time` price), with the
+subscription still pre-selected.
 
 **Shared intake forms are a possible extension, not part of this release.** Several products
 could one day declare a single intake form between them, and a cart whose prescriptions all
@@ -1078,6 +1081,19 @@ Three things the other providers do here, Stripe hands to the EMR:
   is named by the plan alone and makes the order a `cycle`. A plan that holds its first payment
   makes the order hold under the same rule as any other hold: only for a cart with a
   prescription line, since a doctor's approval is what captures it.
+- **One-time beside plans.** The EMR sells a variant one-off when its product is assigned to the
+  channel (a `products[]` row, the variant in its `variant_ids`), and on a plan when a plan for it
+  is assigned; a variant can be both. `CatalogBuilder` writes `one_time: {price_cents}` on every
+  variant sold one-off and leaves it off a variant sold only through a plan, so `price_cents` can
+  stay the default plan's first payment while buying once keeps its own price. The cart stores the
+  choice as `VariantPlans::ONE_TIME`; `VariantPlans::chosen()` resolves it to no plan, so the
+  order line goes out exactly as any one-off line does: Stripe and NMI name it by product and
+  variant and send its amount (no mapping), and Vrio and CheckoutChamp charge the variant's own
+  `provider` mapping, as a straight sale. A catalog synced before the node existed reads the old
+  way (one-off exactly when on no plan). `CartRules::refreshChoices()` moves a line off a choice a
+  re-sync withdrew; checkout shows a notice and a submit stops once (`purchase_option_changed`)
+  so the buyer sees the new price before paying. An upsell of a variant sold both ways is charged
+  at the one-time price.
 
 The test fence is `StripeRefusingTransport`. Stripe's SDK takes its HTTP client process-wide
 (`ApiRequestor::setHttpClient()`), so `StripeApiFactory` installs it on every client it

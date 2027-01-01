@@ -740,6 +740,101 @@ final class CatalogBuilderTest extends TestCase
         }
     }
 
+    public function testAListedVariantAlsoSoldOnAPlanKeepsWhatBuyingItOnceCosts(): void
+    {
+        $entry = self::minimalEntry('entry01', 'sub01xxxxxxxxxxxxxxxxxxxxx', 'Subscription Product');
+        $entry['variant_ids'] = ['variantA', 'variantB'];
+        $entry['product']['variants'] = self::subscriptionRow()['product']['variants'];
+
+        $catalog = CatalogBuilder::build(
+            ['_id' => 'chan01', 'name' => 'Synthetic Channel', 'products' => [$entry], 'subscriptions' => [self::subscriptionRow()]],
+            'USD',
+            [self::planRow('plan-a', 'variantA', 5000)],
+        );
+        [$both, $onceOnly] = $catalog['products']['sub01x-subscription-product']['variants'];
+
+        self::assertSame(['price_cents' => 10000], $both['one_time']);
+        self::assertSame(5000, $both['price_cents'], 'the subscription stays the default the variant is priced on');
+        self::assertSame('plan-a', $both['plan']['id']);
+
+        self::assertSame(['price_cents' => 12000], $onceOnly['one_time']);
+        self::assertSame(12000, $onceOnly['price_cents']);
+        self::assertArrayNotHasKey('plan', $onceOnly);
+    }
+
+    public function testAVariantSoldOnlyThroughAPlanHasNoOneTimeNode(): void
+    {
+        $catalog = CatalogBuilder::build(
+            ['_id' => 'chan01', 'name' => 'Synthetic Channel', 'products' => [], 'subscriptions' => [self::subscriptionRow()]],
+            'USD',
+            [self::planRow('plan-a', 'variantA', 10000)],
+        );
+
+        self::assertArrayNotHasKey('one_time', $catalog['products']['sub01x-subscription-product']['variants'][0]);
+    }
+
+    public function testAnEmptyOrAbsentVariantListSellsEveryVariantOnce(): void
+    {
+        foreach ([null, []] as $listed) {
+            $entry = self::minimalEntry('entry01', 'sub01xxxxxxxxxxxxxxxxxxxxx', 'Subscription Product');
+            $entry['product']['variants'] = self::subscriptionRow()['product']['variants'];
+            if ($listed !== null) {
+                $entry['variant_ids'] = $listed;
+            }
+
+            $catalog = CatalogBuilder::build(['_id' => 'chan01', 'name' => 'Synthetic Channel', 'products' => [$entry]]);
+
+            self::assertSame(
+                [['price_cents' => 10000], ['price_cents' => 12000]],
+                array_column($catalog['products']['sub01x-subscription-product']['variants'], 'one_time'),
+            );
+        }
+    }
+
+    public function testASingleSkuProductIsSoldOnceThoughItsRowListsNoVariants(): void
+    {
+        $entry = self::minimalEntry('entry01', 'single1xxxxxxxxxxxxxxxxxxx', 'Single Widget');
+        $entry['variant_ids'] = ['some-id-the-product-does-not-have'];
+
+        $catalog = CatalogBuilder::build(['_id' => 'chan01', 'name' => 'Synthetic Channel', 'products' => [$entry]]);
+
+        self::assertSame(['price_cents' => 1000], $catalog['products']['single-single-widget']['variants'][0]['one_time']);
+    }
+
+    public function testAVariantTheRowDoesNotListIsSoldOnlyOnItsPlanOrNotAtAll(): void
+    {
+        $entry = self::minimalEntry('entry01', 'sub01xxxxxxxxxxxxxxxxxxxxx', 'Subscription Product');
+        $entry['variant_ids'] = ['variantB'];
+        $entry['product']['variants'] = [
+            ['_id' => 'variantA', 'name' => '1mg', 'default_price' => 100],
+            ['_id' => 'variantB', 'name' => '2mg', 'default_price' => 120],
+            ['_id' => 'variantC', 'name' => '3mg', 'default_price' => 140],
+        ];
+
+        $catalog = CatalogBuilder::build(
+            ['_id' => 'chan01', 'name' => 'Synthetic Channel', 'products' => [$entry]],
+            'USD',
+            [self::planRow('plan-a', 'variantA', 5000)],
+        );
+        $variants = $catalog['products']['sub01x-subscription-product']['variants'];
+
+        self::assertSame(['variantA', 'variantB'], array_column($variants, 'id'), '3mg is sold neither way, so it is not listed');
+        self::assertArrayNotHasKey('one_time', $variants[0]);
+        self::assertSame('plan-a', $variants[0]['plan']['id']);
+        self::assertSame(['price_cents' => 12000], $variants[1]['one_time']);
+    }
+
+    public function testAListedProductWithNoVariantSoldEitherWayIsNotBuilt(): void
+    {
+        $entry = self::minimalEntry('entry01', 'sub01xxxxxxxxxxxxxxxxxxxxx', 'Subscription Product');
+        $entry['variant_ids'] = ['variant-not-on-this-product'];
+        $entry['product']['variants'] = self::subscriptionRow()['product']['variants'];
+
+        $catalog = CatalogBuilder::build(['_id' => 'chan01', 'name' => 'Synthetic Channel', 'products' => [$entry]]);
+
+        self::assertSame([], $catalog['products']);
+    }
+
     public function testFractionalDollarPricesRoundCorrectlyBeforeCastToCents(): void
     {
         $entry = self::minimalEntry('entry01', 'fract01xxxxxxxxxxxxxxxxxxx', 'Fractional Widget');

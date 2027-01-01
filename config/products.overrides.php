@@ -58,6 +58,17 @@
  *   the default it is priced on. Setting `plan` to null (and `price_cents`
  *   back to the variant's own price) sells the variant one-off; `plans` is
  *   then ignored.
+ * - `variants[<i>].one_time`: written by `theme:sync` as
+ *   `['price_cents' => …]` for a variant the channel sells one-off (its
+ *   product is assigned to the channel, not only through a plan). A variant
+ *   with both `one_time` and `plan` is offered both ways at checkout: buying
+ *   once listed first, the subscription pre-selected. Setting `one_time` to
+ *   null stops offering it once; setting its `price_cents` changes what
+ *   buying once costs; setting `plan` to null leaves it one-off only. Setting
+ *   both to null leaves nothing to buy, which `config:validate` reports as an
+ *   error. Buying once uses the same `provider` mapping as the plan for Vrio
+ *   and CheckoutChamp; Stripe and NMI need none, since they send the line's
+ *   amount and EMR ids at payment time.
  * - `prequalification_teleform_id`: which questionnaire that dedicated
  *   eligibility step should collect. Only consulted when
  *   `requires_prequalification` is true. Absent means there is no separate

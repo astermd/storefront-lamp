@@ -178,6 +178,48 @@ final class CatalogValidatorTest extends TestCase
         );
     }
 
+    public function testAMalformedOneTimeNodeIsError(): void
+    {
+        foreach (['yes', ['price_cents' => '6000'], ['price_cents' => -1], []] as $node) {
+            $catalog = self::validCatalog();
+            $catalog['products']['abc123-tadalafil']['variants'][0]['one_time'] = $node;
+
+            $result = $this->validator()->validate($catalog);
+
+            self::assertSame(
+                ['product abc123-tadalafil: variant "10mg" one_time must be null or an array with a non-negative int price_cents'],
+                $result['errors'],
+                var_export($node, true),
+            );
+        }
+    }
+
+    public function testAVariantSwitchedOffBothWaysIsError(): void
+    {
+        $catalog = self::validCatalog();
+        $catalog['products']['abc123-tadalafil']['variants'][0]['one_time'] = null;
+
+        $result = $this->validator()->validate($catalog);
+
+        self::assertSame(['product abc123-tadalafil: variant "10mg" is sold neither once nor on a plan, so it could never be bought'], $result['errors']);
+    }
+
+    public function testAVariantSoldOnceOrOnAPlanIsNotAnError(): void
+    {
+        $plan = ['id' => 'plan-1', 'name' => 'Monthly', 'first_payment_cents' => 4000, 'settlement' => 'capture'];
+
+        foreach ([
+            ['one_time' => ['price_cents' => 5000]],
+            ['one_time' => null, 'plan' => $plan, 'plans' => [$plan]],
+            ['one_time' => ['price_cents' => 5000], 'plan' => $plan, 'plans' => [$plan]],
+        ] as $fields) {
+            $catalog = self::validCatalog();
+            $catalog['products']['abc123-tadalafil']['variants'][0] = $fields + $catalog['products']['abc123-tadalafil']['variants'][0];
+
+            self::assertSame([], $this->validator()->validate($catalog)['errors']);
+        }
+    }
+
     public function testCurrencyNotThreeUppercaseLettersIsError(): void
     {
         $catalog = self::validCatalog();

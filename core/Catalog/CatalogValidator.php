@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace AsterMD\Storefront\Catalog;
 
+use AsterMD\Storefront\Domain\VariantPlans;
+
 /**
  * Pure structural pass over a merged catalog (the shape {@see CatalogBuilder}
  * and {@see CatalogMerger} produce). No I/O, no SDK types — `validate()` is a
@@ -187,6 +189,18 @@ final class CatalogValidator
 
             if (($variant['provider'] ?? null) === null) {
                 $missingProviderNames[] = $variantLabel;
+            }
+
+            // Written by the builder, so a bad one is an override's: null
+            // switches buying once off, an array prices it.
+            $oneTime = array_key_exists('one_time', $variant) ? $variant['one_time'] : null;
+            if ($oneTime !== null && (!is_array($oneTime) || !is_int($oneTime['price_cents'] ?? null) || $oneTime['price_cents'] < 0)) {
+                $errors[] = sprintf('product %s: variant "%s" one_time must be null or an array with a non-negative int price_cents', $ref, $variantLabel);
+            } elseif (!VariantPlans::sellable($variant)) {
+                // The builder drops such a variant; only an override that
+                // switched off both ways leaves one behind, listed and
+                // unbuyable.
+                $errors[] = sprintf('product %s: variant "%s" is sold neither once nor on a plan, so it could never be bought', $ref, $variantLabel);
             }
         }
 

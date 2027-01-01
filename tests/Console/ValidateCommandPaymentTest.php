@@ -480,6 +480,30 @@ final class ValidateCommandPaymentTest extends TestCase
         self::assertStringNotContainsString('upsell', $tester->getDisplay());
     }
 
+    public function testAnUpsellOfAVariantSoldOnlyOnASubscriptionIsAWarning(): void
+    {
+        // Still charged, once, at the plan's first payment -- a deployment may
+        // mean that, but the buyer is enrolled in nothing.
+        $this->writeCatalog(plans: [self::plan('plan-a', 'capture')]);
+        $this->writeUpsells(['again' => ['slug' => 'tirzepatide', 'offer_after' => ['tirzepatide']]]);
+
+        $tester = new CommandTester($this->command());
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('warning: payment: upsell again is a variant sold only on a subscription', $tester->getDisplay());
+    }
+
+    public function testAnUpsellOfAVariantAlsoSoldOnceIsNotWarnedAbout(): void
+    {
+        $this->writeCatalog(plans: [self::plan('plan-a', 'capture')], oneTimeCents: 12000);
+        $this->writeUpsells(['again' => ['slug' => 'tirzepatide', 'offer_after' => ['tirzepatide']]]);
+
+        $tester = new CommandTester($this->command());
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringNotContainsString('upsell', $tester->getDisplay());
+    }
+
     public function testThePciPostureIsReportedSoAnOperatorKnowsTheScopeBeforeGoingLive(): void
     {
         // `[15.15]` names the configuration validator specifically, and the
@@ -647,8 +671,11 @@ final class ValidateCommandPaymentTest extends TestCase
         return static fn (): PaymentAdapter => new RedeclaredAdapter($inner, $strategy, true);
     }
 
-    /** @param list<array<string, mixed>> $plans the subscription plans the one variant is sold on, the first its default */
-    private function writeCatalog(bool $withUnmappedExtra = false, mixed $settlement = self::UNSET, array $plans = [], string $kind = 'rx'): void
+    /**
+     * @param list<array<string, mixed>> $plans the subscription plans the one variant is sold on, the first its default
+     * @param ?int $oneTimeCents what buying that variant once costs, where the channel also sells it that way
+     */
+    private function writeCatalog(bool $withUnmappedExtra = false, mixed $settlement = self::UNSET, array $plans = [], string $kind = 'rx', ?int $oneTimeCents = null): void
     {
         $products = [
             'tirzepatide' => [
@@ -669,6 +696,10 @@ final class ValidateCommandPaymentTest extends TestCase
         if ($plans !== []) {
             $products['tirzepatide']['variants'][0]['plan'] = $plans[0];
             $products['tirzepatide']['variants'][0]['plans'] = $plans;
+        }
+
+        if ($oneTimeCents !== null) {
+            $products['tirzepatide']['variants'][0]['one_time'] = ['price_cents' => $oneTimeCents];
         }
 
         if ($withUnmappedExtra) {

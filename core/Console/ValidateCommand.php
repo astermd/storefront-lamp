@@ -793,7 +793,7 @@ final class ValidateCommand extends Command
 
         $this->validateSettlement($catalog, $capabilities, $errors, $warnings);
         $this->validateBumps($catalog, $errors);
-        $this->validateUpsells($catalog, $errors);
+        $this->validateUpsells($catalog, $errors, $warnings);
 
         $unmapped = self::countUnmappedVariants($catalog);
         if ($unmapped > 0) {
@@ -1016,10 +1016,16 @@ final class ValidateCommand extends Command
      * can earn is dead configuration that reads, at runtime, as an ordinary
      * empty queue.
      *
+     * An upsell of a variant the channel sells only on a subscription is a
+     * warning, not an error: it is still charged, once, on no plan, at the
+     * plan's first payment -- a deployment may mean exactly that, but the
+     * buyer is never enrolled in the plan the price came from.
+     *
      * @param array<string, mixed> $catalog
      * @param list<string>         $errors
+     * @param list<string>         $warnings
      */
-    private function validateUpsells(array $catalog, array &$errors): void
+    private function validateUpsells(array $catalog, array &$errors, array &$warnings): void
     {
         $products = (array) ($catalog['products'] ?? []);
 
@@ -1038,8 +1044,26 @@ final class ValidateCommand extends Command
                     $name,
                     $slug === '' ? '(nothing)' : $slug,
                 );
-            } elseif (!self::hasProviderMapping($product, $upsell['variant_id'] ?? null)) {
-                $errors[] = sprintf('payment: upsell %s has no provider mapping and could never be charged for', $name);
+            } else {
+                if (!self::hasProviderMapping($product, $upsell['variant_id'] ?? null)) {
+                    $errors[] = sprintf('payment: upsell %s has no provider mapping and could never be charged for', $name);
+                }
+
+                // The variant named, or the first when it names none, as
+                // {@see \AsterMD\Storefront\Upsell\Upsells} charges; one the
+                // product does not have is the mapping error above already.
+                $variantId = is_string($upsell['variant_id'] ?? null) && $upsell['variant_id'] !== '' ? $upsell['variant_id'] : null;
+                $offered = VariantPlans::variant($product, $variantId);
+                if ($variantId !== null && (string) ($offered['id'] ?? '') !== $variantId) {
+                    $offered = null;
+                }
+
+                if ($offered !== null && VariantPlans::of($offered) !== [] && !VariantPlans::offersOneTime($offered)) {
+                    $warnings[] = sprintf(
+                        'payment: upsell %s is a variant sold only on a subscription, so it is charged once at the plan\'s first payment and enrols the buyer in nothing',
+                        $name,
+                    );
+                }
             }
 
             $triggers = is_array($upsell['offer_after'] ?? null) ? $upsell['offer_after'] : [];

@@ -172,6 +172,12 @@ Two rules that are easy to get wrong, and both are documented at length at the t
   replaces the whole list rather than adding to it. `variants` is the one exception: key
   it by variant id and only the fields you name are merged into that one variant.
 
+How a variant is sold comes from the channel too. Sync writes `one_time` on a variant the
+channel sells one-off and `plan`/`plans` on one it sells on subscription plans. A variant
+with both is offered both ways at checkout: buying once first, the subscription
+pre-selected. To change that for one variant, override its `one_time` (null to stop
+selling it once) or its `plan` (null to stop selling it on a subscription).
+
 Both generated files are gitignored, for the same reason in two strengths: each is one
 channel's data rather than the theme's, and `channel.generated.php` additionally holds live
 payment credentials, so it must never be committed. Each has a committed

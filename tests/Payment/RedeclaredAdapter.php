@@ -32,6 +32,10 @@ use AsterMD\Storefront\Payment\SettlementMode;
  *
  * `$quote`, when given, is the answer to every promotion quote: the way a case
  * states a provider's refusal without a provider whose wire format can say it.
+ *
+ * `$namesLinesByEmrIds`, when given, stands the inner adapter in for one that
+ * names a line by the EMR's own ids and prices it at runtime, as Stripe and
+ * NMI do, rather than by a provider mapping in the catalog.
  */
 final class RedeclaredAdapter implements PaymentAdapter
 {
@@ -41,6 +45,7 @@ final class RedeclaredAdapter implements PaymentAdapter
         private readonly bool $supportsPromotions,
         private readonly ?bool $supportsAuthorizeCapture = null,
         private readonly ?PromotionQuote $quote = null,
+        private readonly ?bool $namesLinesByEmrIds = null,
     ) {
     }
 
@@ -62,6 +67,7 @@ final class RedeclaredAdapter implements PaymentAdapter
             supportsOrderSearch: $inner->supportsOrderSearch,
             supportsAuthorizeCapture: $this->supportsAuthorizeCapture ?? $inner->supportsAuthorizeCapture,
             requotesPromotionAtPayment: $inner->requotesPromotionAtPayment,
+            namesLinesByEmrIds: $this->namesLinesByEmrIds ?? $inner->namesLinesByEmrIds,
         );
     }
 
