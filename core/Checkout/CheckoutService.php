@@ -147,6 +147,14 @@ final class CheckoutService
     /** The stored code still applies but is worth a different amount against the changed cart (`[13.11]`). */
     public const string PROMOTION_REPRICED_NOTICE = 'Your order changed, so your discount has been recalculated. Please review your total before paying.';
 
+    /** How the purchase-option selector names buying a variant once, beside its plans. */
+    public const string ONE_TIME_OPTION_NAME = 'One-time purchase';
+
+    public const string ONE_TIME_OPTION_DESCRIPTION = 'Billed once, no subscription';
+
+    /** A purchase option a line was on is no longer offered, so the line was moved to another and re-priced; `%s` names the products. */
+    public const string PURCHASE_OPTION_CHANGED_NOTICE = 'The purchase option you chose for %s is no longer available, so it has been changed. Please review your total before paying.';
+
     /**
      * A priced line the provider has never heard of.
      *
@@ -258,13 +266,16 @@ final class CheckoutService
     ): CheckoutViewModel {
         $cart = $this->carts->cart();
         $state = $this->journeys->state();
+        // Not while a payment is pending: the cart the bank is verifying must
+        // not change under it, and the page redirects to the confirm step.
+        $refreshed = $state?->pendingPayment === null ? $this->refreshChoices($cart) : null;
         [$promotion, $repriced] = $this->repricePromotion($cart, $state);
         $totals = Totals::of($cart->subtotalCents(), $promotion);
 
         // A caller's own notice wins: a decline reason or a geo block is about
-        // the submission the buyer just made, and this one is about a summary
-        // line they can see for themselves.
-        $notice ??= $repriced;
+        // the submission the buyer just made, and these are about summary
+        // lines they can see for themselves.
+        $notice ??= $refreshed ?? $repriced;
 
         $prefill = $this->prefill($cart, $state);
         if ($submitted !== null) {
@@ -395,6 +406,16 @@ final class CheckoutService
             );
         }
 
+        // 1a. A purchase option the catalog stopped offering since the buyer
+        //     chose it -- a plan a re-sync retired, or buying once where the
+        //     channel no longer sells the variant that way -- would be ordered
+        //     on the default plan at the old option's price. The line is moved
+        //     and re-priced first, so the promotion below is quoted against
+        //     the price that will be charged, and the submission then stops so
+        //     the buyer sees it. Ordinarily a no-op: the render that produced
+        //     the form refreshed already.
+        $refreshed = $this->refreshChoices($cart);
+
         // 1b. `[13.11]`, `[14.6b]`. The provider recomputes the discount from
         //     the code and the lines it is sent, so a figure quoted against a
         //     cart this is no longer the cart of would be a price the buyer
@@ -406,6 +427,14 @@ final class CheckoutService
         //     call is made.
         [$promotion, $repriced] = $this->repricePromotion($cart, $state);
         $totals = Totals::of($cart->subtotalCents(), $promotion);
+
+        if ($refreshed !== null) {
+            return new CheckoutResult(
+                outcome: PlacementOutcome::declined(null, $refreshed, 'purchase_option_changed'),
+                totals: $totals,
+                notice: $refreshed,
+            );
+        }
 
         if ($repriced !== null) {
             return new CheckoutResult(
@@ -1657,6 +1686,24 @@ final class CheckoutService
     }
 
     /**
+     * Moves lines off a purchase option the catalog no longer offers
+     * ({@see CartRules::refreshChoices()}) and keeps the result, returning
+     * the notice that says so, or null when nothing moved.
+     */
+    private function refreshChoices(Cart $cart): ?string
+    {
+        $changed = $this->rules->refreshChoices($cart);
+        if ($changed === []) {
+            return null;
+        }
+
+        $this->carts->save($cart);
+        $this->log->info('checkout.purchase_option_changed', ['products' => $changed]);
+
+        return sprintf(self::PURCHASE_OPTION_CHANGED_NOTICE, implode(', ', $changed));
+    }
+
+    /**
      * The promotion that may be shown and charged against the cart in hand.
      *
      * The provider recomputes the discount from the code and the lines it is
@@ -2205,18 +2252,28 @@ final class CheckoutService
                 'name' => (string) ($variant['name'] ?? ''),
                 'price_cents' => (int) ($variant['price_cents'] ?? 0),
                 // A variant sold on a plan renews, so it must not be labelled
-                // as billed once; which plan is chosen beneath.
+                // as billed once; which plan is chosen beneath. One the
+                // channel also sells once says so, since that is chosen
+                // beneath too.
                 'subscription' => VariantPlans::of($variant) !== [],
+                'one_time' => VariantPlans::offersOneTime($variant),
             ], $variants),
         ];
     }
 
     /**
-     * One subscription selector per line sold on a plan, in cart order: the
-     * plans its variant is sold on, the one it is on marked chosen.
+     * One purchase-option selector per line sold on a plan, in cart order:
+     * buying once first where the channel also sells the variant that way,
+     * then the plans its variant is sold on, the option it is on marked
+     * chosen.
+     *
+     * Buying once is listed first but not chosen until the buyer picks it: a
+     * line starts on its default plan, the price every page before checkout
+     * quoted. A variant sold once only gets no selector, as before, since
+     * there is nothing to choose.
      *
      * Beside the variant selector rather than instead of it, so the dose is
-     * still chosen first and the plans offered are always the chosen dose's.
+     * still chosen first and the options offered are always the chosen dose's.
      * A prescription with no variant chosen yet gets none until it has one
      * (`[12.9]`); a non-prescription line is on its first variant until told
      * otherwise, which is the variant it is priced on, so it gets that one's.
@@ -2237,17 +2294,30 @@ final class CheckoutService
                 continue;
             }
 
+            $options = array_map(static fn (array $plan): array => [
+                'id' => (string) $plan['id'],
+                'name' => (string) ($plan['name'] ?? ''),
+                'description' => is_string($plan['description'] ?? null) ? $plan['description'] : '',
+                'price_cents' => (int) ($plan['first_payment_cents'] ?? 0),
+                'one_time' => false,
+            ], $plans);
+
+            if (VariantPlans::offersOneTime($variant)) {
+                array_unshift($options, [
+                    'id' => VariantPlans::ONE_TIME,
+                    'name' => self::ONE_TIME_OPTION_NAME,
+                    'description' => self::ONE_TIME_OPTION_DESCRIPTION,
+                    'price_cents' => VariantPlans::oneTimePriceCents($variant),
+                    'one_time' => true,
+                ]);
+            }
+
             $selectors[] = [
                 'slug' => $line->slug,
                 'name' => $line->name,
                 'variant_name' => (string) ($variant['name'] ?? ''),
-                'chosen' => VariantPlans::chosen($variant, $line->planId)['id'] ?? null,
-                'options' => array_map(static fn (array $plan): array => [
-                    'id' => (string) $plan['id'],
-                    'name' => (string) ($plan['name'] ?? ''),
-                    'description' => is_string($plan['description'] ?? null) ? $plan['description'] : '',
-                    'price_cents' => (int) ($plan['first_payment_cents'] ?? 0),
-                ], $plans),
+                'chosen' => VariantPlans::choice($variant, $line->planId),
+                'options' => $options,
             ];
         }
 

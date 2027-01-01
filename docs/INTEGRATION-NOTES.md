@@ -1053,3 +1053,14 @@ separate `shipping_address` block reaches `sales` with a `shipping_address` of
 `billing_address` carries it. `NmiPayload::forOrder()` sends `shipping_address`
 unconditionally now, built from the buyer's own delivery address rather than
 from `$buyer->billing`, matching how Stripe and CheckoutChamp already send it.
+
+### 45. Two charges of the same amount on one card are refused as duplicates
+
+A second `/payments/sale` for the same amount on the same card within NMI's
+duplicate window answers `400 E_DUPLICATE — "Duplicate transaction"`, in the
+`ErrorResponse` shape, with no transaction id. A different
+`order_details.id`, a different `product_code` and different
+`merchant_defined_fields` do not make it a different charge. Two upsells at one
+price accepted back to back hit this every time; NMI documents the window as 20
+minutes by default. `NmiOutcome` marks the decline `duplicateRefused`, and the
+upsell step tells the buyer the add-on was not added. Nothing was charged.

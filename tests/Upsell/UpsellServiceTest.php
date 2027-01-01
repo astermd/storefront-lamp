@@ -11,10 +11,18 @@ use AsterMD\Storefront\Checkout\OrderRecorder;
 use AsterMD\Storefront\Checkout\PostChargeGuard;
 use AsterMD\Storefront\Checkout\SettlementPolicy;
 use AsterMD\Storefront\Checkout\Totals;
+use AsterMD\Storefront\Emr\NullCouponGateway;
 use AsterMD\Storefront\Funnel\FlowDefinition;
 use AsterMD\Storefront\Journey\JourneyState;
 use AsterMD\Storefront\Journey\JourneyStore;
+use AsterMD\Storefront\Payment\Nmi\NmiAdapter;
+use AsterMD\Storefront\Payment\Nmi\NmiApiFactory;
+use AsterMD\Storefront\Payment\Nmi\NmiCredentials;
+use AsterMD\Storefront\Payment\Nmi\NmiHttpClient;
+use AsterMD\Storefront\Payment\Nmi\NmiRequest;
+use AsterMD\Storefront\Payment\Nmi\NmiResponse;
 use AsterMD\Storefront\Payment\OrderEnvelope;
+use AsterMD\Storefront\Payment\PaymentAdapter;
 use AsterMD\Storefront\Payment\PaymentCredential;
 use AsterMD\Storefront\Payment\PaymentDescriptor;
 use AsterMD\Storefront\Payment\PlacementOutcome;
@@ -280,6 +288,41 @@ final class UpsellServiceTest extends TestCase
         $result = $this->offered()->accept();
 
         self::assertSame('/thank-you/', $result->redirectTo);
+    }
+
+    public function testAChargeRefusedAsADuplicateTellsTheBuyerTheAddOnWasNotAdded(): void
+    {
+        // The card is fine and the buyer said yes, so moving on in silence
+        // leaves them believing they bought it. The queue still advances.
+        $service = $this->offered(adapter: $this->nmiAnswering(400, [
+            'type' => 'inputError',
+            'error_code' => 'E_DUPLICATE',
+            'message' => 'Duplicate transaction',
+        ]));
+
+        $result = $service->accept();
+
+        self::assertSame(sprintf(UpsellService::NOT_ADDED_NOTICE, 'Wellness Pack'), $result->notice);
+        self::assertSame('/upsell/', $result->redirectTo, 'forward, to the next offer');
+        self::assertSame(JourneyState::UPSELL_CHARGE_DECLINED, $this->journey->upsellOutcomes['wellness-pack']);
+        self::assertSame(1, $this->journey->upsellCursor, 'the queue advanced');
+        self::assertSame([self::CHECKOUT_REFERENCE], $this->journey->placedOrders);
+        self::assertSame([['wellness-pack', 'Wellness Pack']], $this->reporter->declined);
+    }
+
+    public function testAnyOtherRefusalFromTheSameProviderStaysSilent(): void
+    {
+        $service = $this->offered(adapter: $this->nmiAnswering(200, [
+            'id' => '10000000002',
+            'response' => '2',
+            'response_code' => '202',
+            'response_text' => 'Insufficient funds',
+        ]));
+
+        $result = $service->accept();
+
+        self::assertSame(PlacementOutcome::DECLINED, $result->outcome?->state);
+        self::assertNull($result->notice);
     }
 
     public function testARefusedCredentialHandleAdvancesTheQueueAndKeepsTheKeyRetryable(): void
@@ -819,8 +862,9 @@ final class UpsellServiceTest extends TestCase
         ?CheckoutAttemptRepository $attempts = null,
         ?\Closure $clock = null,
         ?SettlementPolicy $settlement = null,
+        ?PaymentAdapter $adapter = null,
     ): UpsellService {
-        $service = $this->service($rateLimit, $orders, $events, $attempts, $clock, $settlement);
+        $service = $this->service($rateLimit, $orders, $events, $attempts, $clock, $settlement, $adapter);
         $service->view();
 
         return $service;
@@ -833,8 +877,9 @@ final class UpsellServiceTest extends TestCase
         ?CheckoutAttemptRepository $attempts = null,
         ?\Closure $clock = null,
         ?SettlementPolicy $settlement = null,
+        ?PaymentAdapter $adapter = null,
     ): UpsellService {
-        return $this->build($this->journeys, $rateLimit, $orders, $events, $attempts, $clock, $settlement);
+        return $this->build($this->journeys, $rateLimit, $orders, $events, $attempts, $clock, $settlement, $adapter);
     }
 
     /** A store that never loaded a session, which is what a visitor who typed the URL looks like. */
@@ -859,13 +904,14 @@ final class UpsellServiceTest extends TestCase
         ?CheckoutAttemptRepository $attempts,
         ?\Closure $clock,
         ?SettlementPolicy $settlement = null,
+        ?PaymentAdapter $adapter = null,
     ): UpsellService {
         $config = Config::load(dirname(__DIR__, 2) . '/config', $_ENV);
 
         return new UpsellService(
             journeys: $journeys,
             queue: new UpsellQueue($this->upsells(), $this->log->log),
-            adapter: new VrioAdapter(
+            adapter: $adapter ?? new VrioAdapter(
                 new VrioCredentials('api.vrio.app', '', 'test-key', 147, 1),
                 new VrioApiFactory($this->transport),
                 $this->log->log,
@@ -885,6 +931,37 @@ final class UpsellServiceTest extends TestCase
             log: $this->log->log,
             settlement: $settlement ?? new SettlementPolicy(new FakeCatalog([]), SettlementMode::Capture, $this->log->log),
             clock: $clock,
+        );
+    }
+
+    /**
+     * The NMI adapter over a transport that gives one canned answer, with the
+     * journey holding the handle that provider charges against.
+     *
+     * @param array<string, mixed> $body
+     */
+    private function nmiAnswering(int $status, array $body): NmiAdapter
+    {
+        $this->journey->storeReusableCredential(
+            PaymentCredential::stored(['customer_vault_id' => '1000000001', 'initial_transaction_id' => '10000000001']),
+        );
+
+        $transport = new class ($status, (string) json_encode($body, JSON_THROW_ON_ERROR)) implements NmiHttpClient {
+            public function __construct(private readonly int $status, private readonly string $body)
+            {
+            }
+
+            public function send(NmiRequest $request): NmiResponse
+            {
+                return new NmiResponse($this->status, $this->body);
+            }
+        };
+
+        return new NmiAdapter(
+            new NmiCredentials('test-key', 'test-public', 'https://nmi.example.test/api/v5'),
+            new NmiApiFactory($transport),
+            $this->log->log,
+            new NullCouponGateway(),
         );
     }
 
@@ -928,7 +1005,7 @@ final class UpsellServiceTest extends TestCase
                     'kind' => 'otc',
                     'price_cents' => 1299,
                     'variants' => [
-                        ['id' => 'wp-1m', 'price_cents' => 1299, 'provider' => ['offer_id' => '412', 'product_id' => '3600']],
+                        ['id' => '0a1b2c3d4e5f60718293a4b6', 'price_cents' => 1299, 'provider' => ['offer_id' => '412', 'product_id' => '3600']],
                     ],
                 ],
                 'sleep-kit' => [

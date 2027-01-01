@@ -121,19 +121,21 @@ final class CatalogBuilder
         $mappings = is_array($entry['product_mappings'] ?? null) ? $entry['product_mappings'] : [];
 
         $variants = self::attachPlans(
-            self::buildVariants($product['variants'] ?? [], $product, $mappings),
+            self::sellOneTime(self::buildVariants($product['variants'] ?? [], $product, $mappings), $entry, $product, $planOnly),
             (string) $product['_id'],
             $planIndex,
         );
 
-        if ($planOnly) {
-            $variants = array_values(array_filter(
-                $variants,
-                static fn (array $variant): bool => isset($variant['plan']),
-            ));
-            if ($variants === []) {
-                return;
-            }
+        // A variant the channel sells neither once nor on a plan is not for
+        // sale here at all. For a plan-only product that is every variant no
+        // plan sells: the channel never offered the others, so emitting them
+        // at their list price would sell something the channel does not.
+        $variants = array_values(array_filter(
+            $variants,
+            static fn (array $variant): bool => isset($variant['plan']) || isset($variant['one_time']),
+        ));
+        if ($variants === []) {
+            return;
         }
 
         // Rule 6 [2.12, 2.14]: every labtest entry becomes a standalone
@@ -277,18 +279,21 @@ final class CatalogBuilder
      * @param array<int, mixed> $variants
      * @param array<string, mixed> $product
      * @param array<int, array<string, mixed>> $mappings
-     * @return array<int, array{id: string, name: mixed, price_cents: int, provider: array{offer_id: string, product_id: string}|null}>
+     * @return list<array{id: string, name: mixed, price_cents: int, provider: array{offer_id: string, product_id: string}|null, one_time: array{price_cents: int}}>
      */
     private static function buildVariants(array $variants, array $product, array $mappings): array
     {
         if ($variants === []) {
             $id = (string) ($product['_id'] ?? $product['product_id'] ?? '');
 
+            $cents = self::toCents(self::defaultDollarPrice($product));
+
             return [[
                 'id' => $id,
                 'name' => $product['name'] ?? '',
-                'price_cents' => self::toCents(self::defaultDollarPrice($product)),
+                'price_cents' => $cents,
                 'provider' => self::providerFor($id, $mappings),
+                'one_time' => ['price_cents' => $cents],
             ]];
         }
 
@@ -299,17 +304,66 @@ final class CatalogBuilder
             }
 
             $id = (string) $variant['_id'];
+            $cents = self::toCents(isset($variant['default_price']) ? (float) $variant['default_price'] : null);
             $out[] = [
                 'id' => $id,
                 // Rule 3: `default_price` is decimal dollars in the EMR;
                 // `price_cents = (int) round($dollars * 100)`.
                 'name' => $variant['name'] ?? '',
-                'price_cents' => self::toCents(isset($variant['default_price']) ? (float) $variant['default_price'] : null),
+                'price_cents' => $cents,
                 'provider' => self::providerFor($id, $mappings),
+                'one_time' => ['price_cents' => $cents],
             ];
         }
 
         return $out;
+    }
+
+    /**
+     * Rule 13 [one-time sale]: which variants the channel sells once.
+     *
+     * {@see self::buildVariants()} marks every variant as sold once at its
+     * own price, which is true of a lab or add-on and of a product the
+     * channel lists. This takes the mark back where it is not true. A
+     * plan-only product was never assigned to the channel as a product, so
+     * none of its variants is sold once. A listed product is sold once in
+     * exactly the variants its `variant_ids` names. An empty or absent list
+     * means all of them: that is what a single-SKU product's row carries, and
+     * what every row meant before the storefront read the field. A product
+     * with no variants of its own has the one synthesized from it, which its
+     * row always sells.
+     *
+     * Channel Details already narrows a listed row's variants to its
+     * `variant_ids`, so for the EMR's own payload the list only confirms
+     * what is there; it is read anyway so that a payload that does not
+     * narrow them cannot sell a dose the channel never assigned.
+     *
+     * @param list<array<string, mixed>> $variants
+     * @param array<string, mixed> $entry
+     * @param array<string, mixed> $product
+     * @return list<array<string, mixed>>
+     */
+    private static function sellOneTime(array $variants, array $entry, array $product, bool $planOnly): array
+    {
+        $listed = [];
+        foreach (is_array($entry['variant_ids'] ?? null) ? $entry['variant_ids'] : [] as $id) {
+            if (is_scalar($id) || $id instanceof \Stringable) {
+                $listed[(string) $id] = true;
+            }
+        }
+
+        $restricted = $planOnly || ($listed !== [] && ($product['variants'] ?? []) !== []);
+        if (!$restricted) {
+            return $variants;
+        }
+
+        foreach ($variants as $i => $variant) {
+            if ($planOnly || !isset($listed[(string) $variant['id']])) {
+                unset($variants[$i]['one_time']);
+            }
+        }
+
+        return $variants;
     }
 
     /**
@@ -398,8 +452,11 @@ final class CatalogBuilder
      * once, rather than at each place a price is read, so the product page,
      * the cart and the charge cannot disagree. A buyer who picks another of
      * the plans at checkout is priced on that one instead
-     * ({@see \AsterMD\Storefront\Domain\VariantPlans}). A deployment that
-     * sells the variant one-off instead sets `plan` to null and `price_cents`
+     * ({@see \AsterMD\Storefront\Domain\VariantPlans}). The subscription stays
+     * the default even where the channel also sells the variant once: that
+     * is offered beside the plans at checkout, at the price its `one_time`
+     * node keeps, and `price_cents` is left as the plan's. A deployment that
+     * sells the variant one-off only sets `plan` to null and `price_cents`
      * back in the override layer; `plans` is never read without `plan`.
      *
      * @param list<array<string, mixed>> $variants

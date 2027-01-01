@@ -69,12 +69,20 @@ return [
                     // about an unsynced catalog. A placeholder `offer_id`
                     // would instead claim a charge could be raised against it.
                     'provider' => null,
+                    // Present because the channel sells this variant one-off,
+                    // at this price. A variant it also sells on subscription
+                    // plans carries `plan`/`plans` as well, with `price_cents`
+                    // the default plan's first payment, and the checkout then
+                    // offers buying once above the plans. A variant sold only
+                    // on plans has no `one_time` at all.
+                    'one_time' => ['price_cents' => 5000],
                 ],
                 [
                     'id' => 'REPLACE_ME_VARIANT_ID_2',
                     'name' => '3 Months',
                     'price_cents' => 13500,
                     'provider' => null,
+                    'one_time' => ['price_cents' => 13500],
                 ],
             ],
             'bundles' => [],
@@ -109,6 +117,7 @@ return [
                     'name' => 'One-time',
                     'price_cents' => 2500,
                     'provider' => null,
+                    'one_time' => ['price_cents' => 2500],
                 ],
             ],
             'bundles' => [],

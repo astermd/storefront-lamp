@@ -8,6 +8,7 @@ namespace AsterMD\Storefront\Upsell;
 
 use AsterMD\Storefront\Catalog\CatalogBuilder;
 use AsterMD\Storefront\Domain\ProductCatalog;
+use AsterMD\Storefront\Domain\VariantPlans;
 use AsterMD\Storefront\Support\OperatorLog;
 
 /**
@@ -130,21 +131,27 @@ final class Upsells
             return null;
         }
 
-        // The override wins; failing that the named variant's own price;
+        // The variant this offer *is* -- or the first one when it names none,
+        // which is what the catalog builder synthesises for a single-SKU
+        // product.
+        $offered = $named ?? self::firstVariant($product);
+
+        // The override wins; failing that, for a variant the channel sells
+        // both once and on plans, the price buying it once costs -- its
+        // `price_cents` is the default plan's first payment, and an upsell is
+        // one charge on no plan; failing that the named variant's own price;
         // failing that the product's, which mirrors its first variant.
         $override = $row['price_cents_override'] ?? null;
         $priceCents = match (true) {
             is_int($override) => $override,
+            $offered !== null && VariantPlans::of($offered) !== [] && VariantPlans::offersOneTime($offered) => VariantPlans::oneTimePriceCents($offered),
             $named !== null => (int) ($named['price_cents'] ?? 0),
             default => (int) ($product['price_cents'] ?? 0),
         };
 
-        // The provider identity of the variant this offer *is* -- or of the
-        // first one when it names none, which is what the catalog builder
-        // synthesises for a single-SKU product. A missing mapping is still
-        // returned: whether an unchargeable offer is survivable belongs to the
-        // charge, and `config:validate` refuses the configuration outright.
-        $offered = $named ?? self::firstVariant($product);
+        // Its provider identity. A missing mapping is still returned: whether
+        // an unchargeable offer is survivable belongs to the charge, and
+        // `config:validate` refuses the configuration outright.
         $provider = self::providerOf($offered);
 
         $bullets = [];
