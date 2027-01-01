@@ -154,4 +154,110 @@ final class EmrIntakeGatewayTest extends TestCase
         self::assertStringNotContainsString('GLP-1', $log);
         self::assertStringNotContainsString('Rejected answer', $log);
     }
+
+    /**
+     * The EMR keeps one submission per session and form, so an update is a
+     * 404 for a form this session never created (a form replaced on re-sync,
+     * a second product's intake). The answers must still land: the gateway
+     * creates the record with the step's initiated event, as the SDK requires,
+     * then sends the update it was asked for.
+     */
+    public function testAnUpdateForAFormWithNoRecordCreatesItThenSendsTheUpdate(): void
+    {
+        $http = new FakeEmrHttpClient(self::TOKEN_ROUTE + [
+            '/intake-submissions/update' => [
+                [404, ['success' => false, 'message' => 'The requested resource was not found.']],
+                [200, ['success' => true, 'data' => ['_id' => 'sub-2']]],
+            ],
+            '/intake-submissions/create' => [200, ['success' => true, 'data' => ['_id' => 'sub-2']]],
+        ]);
+        $gateway = new EmrIntakeGateway($this->clientFactory(), new OperatorLog($this->logFile), $http);
+
+        $recorded = $gateway->record('sess-1', Event::IntakeCompleted, 'tf-2', $this->data(), ['page' => 6, 'total' => 6]);
+
+        self::assertTrue($recorded);
+        $calls = $this->submissionRequests($http);
+        self::assertSame(
+            ['PUT /intake-submissions/update', 'POST /intake-submissions/create', 'PUT /intake-submissions/update'],
+            array_map(static fn (array $call): string => $call['call'], $calls),
+        );
+        self::assertSame('intake_initiated', $calls[1]['body']['event'] ?? null, 'a create carries the initiated event');
+        self::assertSame('tf-2', $calls[1]['body']['teleform_id'] ?? null);
+        self::assertSame(['page' => 6, 'total' => 6], $calls[1]['body']['progress'] ?? null);
+        self::assertSame('intake_completed', $calls[2]['body']['event'] ?? null, 'the update still says where the visitor is');
+        $log = (string) file_get_contents($this->logFile);
+        self::assertStringContainsString('intake.submission_created_on_update', $log);
+        self::assertStringNotContainsString('intake.submission_failed', $log);
+    }
+
+    public function testAPreQualificationUpdateWithNoRecordCreatesWithItsOwnInitiatedEvent(): void
+    {
+        $http = new FakeEmrHttpClient(self::TOKEN_ROUTE + [
+            '/intake-submissions/update' => [
+                [404, ['success' => false, 'message' => 'The requested resource was not found.']],
+                [200, ['success' => true, 'data' => ['_id' => 'sub-3']]],
+            ],
+            '/intake-submissions/create' => [200, ['success' => true, 'data' => ['_id' => 'sub-3']]],
+        ]);
+        $gateway = new EmrIntakeGateway($this->clientFactory(), new OperatorLog($this->logFile), $http);
+
+        self::assertTrue($gateway->record('sess-1', Event::PreQualifyingInProgress, 'tf-pq', $this->data(), null));
+
+        self::assertSame('pre_qualifying_initiated', $this->submissionRequests($http)[1]['body']['event'] ?? null);
+    }
+
+    public function testACreateThatFailsAfterTheNotFoundReportsFalseAndNamesTheCreate(): void
+    {
+        $http = new FakeEmrHttpClient(self::TOKEN_ROUTE + [
+            '/intake-submissions/update' => [404, ['success' => false, 'message' => 'The requested resource was not found.']],
+            '/intake-submissions/create' => [503, ['success' => false, 'message' => 'Service unavailable']],
+        ]);
+        $gateway = new EmrIntakeGateway($this->clientFactory(), new OperatorLog($this->logFile), $http);
+
+        self::assertFalse($gateway->record('sess-1', Event::IntakeInProgress, 'tf-2', $this->data(), null));
+
+        self::assertCount(2, $this->submissionRequests($http), 'no second update after the create failed');
+        $log = (string) file_get_contents($this->logFile);
+        self::assertStringContainsString('intake.submission_failed', $log);
+        self::assertStringContainsString('"operation":"create"', $log);
+        self::assertStringNotContainsString('intake.submission_created_on_update', $log);
+    }
+
+    /** Only a 404 means "no record yet"; any other failed update is not retried as a create. */
+    public function testAnUpdateThatFailsForAnyOtherReasonCreatesNothing(): void
+    {
+        $http = new FakeEmrHttpClient(self::TOKEN_ROUTE + [
+            '/intake-submissions/update' => [503, ['success' => false, 'message' => 'Service unavailable']],
+            '/intake-submissions/create' => [200, ['success' => true, 'data' => ['_id' => 'sub-4']]],
+        ]);
+        $gateway = new EmrIntakeGateway($this->clientFactory(), new OperatorLog($this->logFile), $http);
+
+        self::assertFalse($gateway->record('sess-1', Event::IntakeInProgress, 'tf-1', $this->data(), null));
+
+        self::assertSame(['PUT /intake-submissions/update'], array_column($this->submissionRequests($http), 'call'));
+        self::assertStringContainsString('"operation":"update"', (string) file_get_contents($this->logFile));
+    }
+
+    /**
+     * Every submission call in the order it was sent, past the token call.
+     *
+     * @return list<array{call: string, body: array<string, mixed>}>
+     */
+    private function submissionRequests(FakeEmrHttpClient $http): array
+    {
+        $calls = [];
+        foreach ($http->requests as $request) {
+            $path = $request->getUri()->getPath();
+            if (!str_contains($path, '/intake-submissions/')) {
+                continue;
+            }
+            $body = json_decode((string) $request->getBody(), true);
+            $calls[] = [
+                'call' => $request->getMethod() . ' ' . (str_contains($path, '/create') ? '/intake-submissions/create' : '/intake-submissions/update'),
+                'body' => is_array($body) ? $body : [],
+            ];
+        }
+
+        return $calls;
+    }
 }

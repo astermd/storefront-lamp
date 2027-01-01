@@ -8,6 +8,7 @@ namespace AsterMD\Storefront\Forms;
 
 use AsterMD\Sdk\Enum\Event;
 use AsterMD\Storefront\Funnel\FurthestStep;
+use AsterMD\Storefront\Journey\JourneyState;
 use AsterMD\Storefront\Journey\JourneyStore;
 use AsterMD\Storefront\Support\OperatorLog;
 
@@ -61,10 +62,10 @@ final class IntakeSession
 
         [$initiated] = self::events($step);
 
-        // Fired only if the EMR has not already recorded it (`[4.13]`): a
-        // returning visitor who re-opens the form must not produce a second
-        // lead record, and the read-model is what knows whether they have.
-        if ($state !== null && !$state->hasEmrEvent($initiated->value)) {
+        // Fired once per form, and never again for a form the EMR already
+        // holds (`[4.13]`): a returning visitor who re-opens the form must not
+        // produce a second record. {@see self::needsCreating()}.
+        if ($state !== null && self::needsCreating($state, $initiated, $teleformId)) {
             $recorded = $this->submissions->record(
                 (string) $this->journey->sessionUuid(),
                 $initiated,
@@ -75,6 +76,7 @@ final class IntakeSession
 
             if ($recorded) {
                 $state->recordEmrEvent($initiated->value);
+                $state->recordInitiatedForm($teleformId);
             }
         }
 
@@ -512,6 +514,31 @@ final class IntakeSession
         }
 
         return ['page' => max(1, min($page, $total)), 'total' => $total];
+    }
+
+    /**
+     * Whether opening this form has to create its submission at the EMR.
+     *
+     * The EMR keeps one submission per session and form, and only the
+     * initiated event's create brings one into being, so this is answered per
+     * form. A form this journey already created is never created again; any
+     * other form is, even when the session fired the event for an earlier one.
+     *
+     * One exception: a journey that knows the event fired but not for which
+     * form. That is a journey recorded before forms were tracked, or one whose
+     * events came from the EMR read-model, which names events but not forms.
+     * Creating there could give the form the EMR already holds a second
+     * record, and a stale duplicate reads as an unfinished intake, which holds
+     * the doctor's case back. So it is skipped; if the form has no record
+     * after all, {@see EmrIntakeGateway} creates it on the first save.
+     */
+    private static function needsCreating(JourneyState $state, Event $initiated, string $teleformId): bool
+    {
+        if ($state->hasInitiatedForm($teleformId)) {
+            return false;
+        }
+
+        return !$state->hasEmrEvent($initiated->value) || $state->initiatedForms !== [];
     }
 
     /** @return array{0: Event, 1: Event, 2: Event} initiated, in-progress, completed */

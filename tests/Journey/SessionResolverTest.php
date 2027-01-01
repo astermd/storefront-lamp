@@ -76,6 +76,7 @@ final class SessionResolverTest extends TestCase
     private const EVERY_DURABLE_FIELD = [
         'furthest_step' => 'receipt',
         'emr_events' => ['intake_initiated', 'checkout_initiated'],
+        'initiated_forms' => ['tf-weight-loss'],
         'reconciled' => false,
         'read_model_shape' => SessionResolver::READ_MODEL_SHAPE,
         'cart' => self::CART,
@@ -424,6 +425,10 @@ final class SessionResolverTest extends TestCase
                 // carrying them would suppress the "initiated" events on a
                 // session where nothing has fired yet (`[4.13]`).
                 'emr_events' => [],
+                // Not carried, for the same reason: they name the forms the
+                // *old* session created at the EMR, and the new session has no
+                // submission yet, so its first form must be created again.
+                'initiated_forms' => [],
                 // Set, not carried: the mint is proof the EMR knows this one.
                 'reconciled' => true,
                 // Not carried: nothing was read for the new identifier, so

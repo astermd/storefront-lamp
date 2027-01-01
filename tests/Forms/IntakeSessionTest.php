@@ -122,6 +122,71 @@ final class IntakeSessionTest extends TestCase
         self::assertSame(Event::IntakeInitiated, $this->submissions->records[0]['event']);
         self::assertSame(['page' => 1, 'total' => 5], $this->submissions->records[0]['progress']);
         self::assertTrue($this->state->hasEmrEvent(Event::IntakeInitiated->value));
+        self::assertSame([self::TELEFORM], $this->state->initiatedForms);
+    }
+
+    /**
+     * The EMR keeps one submission per session and form, so a second form in
+     * the same journey (a product's form replaced on re-sync, a second
+     * product's intake) needs its own create. Before this was per form, the
+     * session-wide event suppressed it and every save for the second form was
+     * a 404.
+     */
+    public function testOpeningASecondFormCreatesThatFormsSubmissionToo(): void
+    {
+        $session = $this->session(self::recordedForm());
+
+        $session->open(self::TELEFORM, IntakeSession::STEP_INTAKE);
+        $session->open('tf-second-form', IntakeSession::STEP_INTAKE);
+        $session->open(self::TELEFORM, IntakeSession::STEP_INTAKE);
+        $session->open('tf-second-form', IntakeSession::STEP_INTAKE);
+
+        self::assertSame(
+            [[Event::IntakeInitiated, self::TELEFORM], [Event::IntakeInitiated, 'tf-second-form']],
+            array_map(static fn (array $record): array => [$record['event'], $record['teleform_id']], $this->submissions->records),
+        );
+        self::assertSame([self::TELEFORM, 'tf-second-form'], $this->state->initiatedForms);
+    }
+
+    /**
+     * A journey that fired the event before forms were tracked (or learned of
+     * it from the EMR read-model) cannot say which form the EMR holds. A create
+     * for that same form would leave a stale duplicate, which reads as an
+     * unfinished intake and holds the doctor's case back, so none is sent. The
+     * gateway creates the record on the first save if the form has none.
+     */
+    public function testAJourneyThatCannotSayWhichFormItStartedCreatesNothingOnOpen(): void
+    {
+        $this->state->emrEvents = [Event::IntakeInitiated->value];
+
+        $this->session(self::recordedForm())->open(self::TELEFORM, IntakeSession::STEP_INTAKE);
+
+        self::assertSame([], $this->submissions->records);
+    }
+
+    public function testAJourneyThatTracksItsFormsStillCreatesAFormItHasNotStarted(): void
+    {
+        $this->state->emrEvents = [Event::IntakeInitiated->value];
+        $this->state->initiatedForms = ['tf-replaced-on-resync'];
+
+        $this->session(self::recordedForm())->open(self::TELEFORM, IntakeSession::STEP_INTAKE);
+
+        self::assertCount(1, $this->submissions->records);
+        self::assertSame(self::TELEFORM, $this->submissions->records[0]['teleform_id']);
+        self::assertSame(['tf-replaced-on-resync', self::TELEFORM], $this->state->initiatedForms);
+    }
+
+    public function testAFailedCreateRecordsNothingSoTheNextOpenTriesAgain(): void
+    {
+        $session = $this->session(self::recordedForm());
+
+        $this->submissions->result = false;
+        $session->open(self::TELEFORM, IntakeSession::STEP_INTAKE);
+        $this->submissions->result = true;
+        $session->open(self::TELEFORM, IntakeSession::STEP_INTAKE);
+
+        self::assertCount(2, $this->submissions->records);
+        self::assertSame([self::TELEFORM], $this->state->initiatedForms);
     }
 
     public function testThePreQualificationStepFiresItsOwnEventTriple(): void

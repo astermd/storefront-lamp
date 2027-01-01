@@ -202,8 +202,10 @@ final class SessionResolver
      * relationship with something else. The recorded EMR events describe what
      * that session fired, and carrying them would suppress the "initiated"
      * events on a session where nothing has fired yet, which is the
-     * duplicate-suppression rule `[4.13]` pointed the wrong way. Neither does
-     * the cart-mirror flag — the new session has no remote cart, so its first
+     * duplicate-suppression rule `[4.13]` pointed the wrong way. The forms
+     * whose submission that session created stay behind for the same reason:
+     * the new session has none, so its first save of each form has to create
+     * one. Neither does the cart-mirror flag — the new session has no remote cart, so its first
      * mirror must be a create — nor the read-model generation, because nothing
      * was read for the new identifier. The promotion's cart digest is left
      * behind deliberately: a discount is quoted against a set of priced lines

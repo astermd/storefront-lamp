@@ -107,6 +107,20 @@ final class JourneyState
     /** @var list<string> lifecycle event names already recorded server-side */
     public array $emrEvents = [];
 
+    /**
+     * The teleforms whose submission this journey has created at the EMR.
+     *
+     * Kept per form because the EMR keeps one submission per session *and*
+     * form, and an update only finds the record its own form's create made.
+     * A journey can pass through a second form: a product's intake form
+     * replaced on a re-sync, or a second product's intake. That form needs its
+     * own create, and the session-wide `intake_initiated` in
+     * {@see self::$emrEvents} cannot tell it apart from the first form.
+     *
+     * @var list<string>
+     */
+    public array $initiatedForms = [];
+
     /** Whether the single return-visit reconciliation read has happened (`[4.14]`). */
     public bool $reconciled = false;
 
@@ -453,6 +467,7 @@ final class JourneyState
         $state->emrEvents = is_array($events)
             ? array_values(array_map(static fn (mixed $name): string => (string) $name, array_filter($events, 'is_scalar')))
             : [];
+        $state->initiatedForms = self::stringList($journeyState['initiated_forms'] ?? null);
         $state->reconciled = ($journeyState['reconciled'] ?? false) === true;
         $shape = $journeyState['read_model_shape'] ?? null;
         $state->readModelShape = is_numeric($shape) ? (int) $shape : null;
@@ -515,13 +530,14 @@ final class JourneyState
      * writes to the `sessions` table, so a card here is a card at rest in the
      * database (`[15.8]`).
      *
-     * @return array{furthest_step: ?string, emr_events: list<string>, reconciled: bool, read_model_shape: ?int, cart: array<string, mixed>, cart_mirrored: bool, form_answers: array<string, array<string, mixed>>, form_status: array<string, string>, disqualified_rule: ?string, disqualified_teleform: ?string, buyer: array<string, string>, promotion: array{code: string, discount_cents: int, reference?: string}|null, promotion_quoted_against: ?string, accepted_bumps: list<string>, consents: list<array{key: string, granted: bool, copy_version: string, copy_shown: string, at: string}>, placed_orders: list<string>, payment_handle: array{kind: string, handle: array<string, string>}|null, pending_payment: array{reference: string, idempotency_key: string, claimed_at: string}|null, upsell_queue: list<string>, upsell_cursor: int, upsell_outcomes: array<string, string>, upsell_quotes: array<string, int>, verification: array{status: string, at: string, basis: ?string, check: ?string}|null, receipt: array<string, mixed>|null, completed_at: ?string, session_retired: bool}
+     * @return array{furthest_step: ?string, emr_events: list<string>, initiated_forms: list<string>, reconciled: bool, read_model_shape: ?int, cart: array<string, mixed>, cart_mirrored: bool, form_answers: array<string, array<string, mixed>>, form_status: array<string, string>, disqualified_rule: ?string, disqualified_teleform: ?string, buyer: array<string, string>, promotion: array{code: string, discount_cents: int, reference?: string}|null, promotion_quoted_against: ?string, accepted_bumps: list<string>, consents: list<array{key: string, granted: bool, copy_version: string, copy_shown: string, at: string}>, placed_orders: list<string>, payment_handle: array{kind: string, handle: array<string, string>}|null, pending_payment: array{reference: string, idempotency_key: string, claimed_at: string}|null, upsell_queue: list<string>, upsell_cursor: int, upsell_outcomes: array<string, string>, upsell_quotes: array<string, int>, verification: array{status: string, at: string, basis: ?string, check: ?string}|null, receipt: array<string, mixed>|null, completed_at: ?string, session_retired: bool}
      */
     public function toArray(): array
     {
         return [
             'furthest_step' => $this->furthestStep,
             'emr_events' => $this->emrEvents,
+            'initiated_forms' => $this->initiatedForms,
             'reconciled' => $this->reconciled,
             'read_model_shape' => $this->readModelShape,
             'cart' => $this->cart,
@@ -597,6 +613,25 @@ final class JourneyState
     {
         if (!$this->hasEmrEvent($name)) {
             $this->emrEvents[] = $name;
+        }
+    }
+
+    /** Whether this journey has created the EMR submission for this teleform. */
+    public function hasInitiatedForm(string $teleformId): bool
+    {
+        return in_array($teleformId, $this->initiatedForms, true);
+    }
+
+    /**
+     * Records that the EMR submission for this teleform now exists.
+     *
+     * Not cleared by {@see self::wipeForCompletion()}, for the same reason
+     * {@see self::$emrEvents} is not: the EMR record outlives the checkout.
+     */
+    public function recordInitiatedForm(string $teleformId): void
+    {
+        if (!$this->hasInitiatedForm($teleformId)) {
+            $this->initiatedForms[] = $teleformId;
         }
     }
 
