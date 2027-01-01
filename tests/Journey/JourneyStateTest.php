@@ -39,7 +39,7 @@ class JourneyStateTest extends TestCase
 
         self::assertSame(
             [
-                'furthest_step', 'emr_events', 'reconciled', 'read_model_shape', 'cart', 'cart_mirrored',
+                'furthest_step', 'emr_events', 'initiated_forms', 'reconciled', 'read_model_shape', 'cart', 'cart_mirrored',
                 'form_answers', 'form_status', 'disqualified_rule', 'disqualified_teleform',
                 'buyer', 'promotion', 'promotion_quoted_against', 'accepted_bumps', 'consents', 'placed_orders',
                 'payment_handle', 'pending_payment', 'upsell_queue', 'upsell_cursor', 'upsell_outcomes', 'upsell_quotes',
@@ -142,6 +142,40 @@ class JourneyStateTest extends TestCase
         $state->recordEmrEvent('visit_page');
 
         self::assertSame(['visit_page', 'intake_initiated'], $state->emrEvents);
+    }
+
+    public function testTheFormsWhoseSubmissionWasCreatedAreRecordedOncePerFormAndSurviveTheRoundTrip(): void
+    {
+        $state = new JourneyState();
+        $state->recordInitiatedForm('tf-intake');
+        $state->recordInitiatedForm('tf-second');
+        $state->recordInitiatedForm('tf-intake');
+
+        self::assertSame(['tf-intake', 'tf-second'], $state->initiatedForms);
+        self::assertTrue($state->hasInitiatedForm('tf-second'));
+        self::assertFalse($state->hasInitiatedForm('tf-other'));
+
+        $restored = JourneyState::fromArray($state->toArray(), null, null);
+        self::assertSame(['tf-intake', 'tf-second'], $restored->initiatedForms);
+    }
+
+    public function testAJourneyStoredBeforeFormsWereTrackedReadsAsNoneStartedAndAJunkValueDegradesToNone(): void
+    {
+        self::assertSame([], JourneyState::fromArray(['emr_events' => ['intake_initiated']], null, null)->initiatedForms);
+        self::assertSame([], JourneyState::fromArray(['initiated_forms' => 'tf-intake'], null, null)->initiatedForms);
+    }
+
+    /** The EMR record outlives the checkout, so the wipe keeps it, as it keeps the events. */
+    public function testTheStartedFormsSurviveTheCompletionWipeLikeTheEvents(): void
+    {
+        $state = new JourneyState();
+        $state->recordEmrEvent('intake_initiated');
+        $state->recordInitiatedForm('tf-intake');
+
+        $state->wipeForCompletion();
+
+        self::assertSame(['intake_initiated'], $state->emrEvents);
+        self::assertSame(['tf-intake'], $state->initiatedForms);
     }
 
     public function testTheReadModelShapeSurvivesTheRoundTripAndDefaultsToUnstamped(): void

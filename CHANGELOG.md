@@ -6,6 +6,43 @@ must say the same thing. `bin/console --version` reads `composer.json`, so it is
 not a fourth copy to keep in step. An update is applied by copying files, so every entry
 names exactly which ones changed.
 
+## [Unreleased]
+
+### Fixed: a second intake form in the same session was never saved to the EMR
+
+The EMR keeps one intake submission per session and form, and only the
+initiated event creates one. The storefront sent that event once per session.
+So when a session reached a second form, every save for it was an update that
+found nothing, and the EMR answered 404. Two ways to get there: a product's
+intake form was replaced on re-sync, or a second product's intake was filled in
+the same session. The treatment then went to the doctors network with another
+form's answers, or with none, which holds the case back.
+
+- **Per form:** the journey records each form whose submission it created, in
+  a new `initiated_forms` field. Opening a form it has not created sends the
+  create. A re-opened form still never creates a second record.
+- **Older journeys:** a journey that fired the event before forms were
+  tracked, or learned of it from the EMR read-model, cannot say which form the
+  EMR holds. It sends no create on open, because a duplicate record of the
+  same form would read as an unfinished intake.
+- **Safety net:** an update the EMR answers with 404 now creates the
+  submission with the step's initiated event and then resends the update. It
+  is logged as `intake.submission_created_on_update`. Any other failure is not
+  retried, as before.
+- **Remint:** `initiated_forms` is not carried to a re-minted session, for the
+  same reason `emr_events` is not.
+
+No configuration change. Copy the files below; journeys already stored keep
+working.
+
+- `core/Forms/IntakeSession.php`, `core/Forms/EmrIntakeGateway.php`,
+  `core/Journey/JourneyState.php`, `core/Journey/SessionResolver.php`
+  (comment only)
+- `CLAUDE.md` (test baseline)
+- tests: `tests/Forms/IntakeSessionTest.php`,
+  `tests/Forms/EmrIntakeGatewayTest.php`, `tests/Journey/JourneyStateTest.php`,
+  `tests/Journey/SessionResolverTest.php`, `tests/Support/FakeEmrHttpClient.php`
+
 ## [0.1.0]
 
 **Breaking for Vrio and CheckoutChamp.** The EMR no longer accepts a plain

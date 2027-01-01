@@ -17,13 +17,23 @@ use Slim\Psr7\Factory\StreamFactory;
  * (`POST /v1/auth/api-credentials/token`) and whatever resource endpoint a
  * test is targeting. Every dispatched request is recorded in `$requests` for
  * assertions.
+ *
+ * A route can also be a list of responses, answered in turn with the last one
+ * repeating, for a test where the same endpoint answers differently the
+ * second time (a 404, then a success once the record exists).
  */
 final class FakeEmrHttpClient implements ClientInterface
 {
     /** @var list<RequestInterface> */
     public array $requests = [];
 
-    /** @param array<string, array{0: int, 1: array<string, mixed>|string}> $routes path substring => [statusCode, bodyArrayOrString] */
+    /** @var array<string, int> how many times each listed route has answered */
+    private array $served = [];
+
+    /**
+     * @param array<string, array{0: int, 1: array<string, mixed>|string}|list<array{0: int, 1: array<string, mixed>|string}>> $routes
+     *        path substring => [statusCode, bodyArrayOrString], or a list of them answered in turn
+     */
     public function __construct(private readonly array $routes)
     {
     }
@@ -36,6 +46,11 @@ final class FakeEmrHttpClient implements ClientInterface
 
         foreach ($this->routes as $substring => $route) {
             if (str_contains($path, $substring)) {
+                if (is_array($route[0])) {
+                    $turn = $this->served[$substring] ?? 0;
+                    $this->served[$substring] = $turn + 1;
+                    $route = $route[min($turn, count($route) - 1)];
+                }
                 [$status, $body] = $route;
                 $content = is_array($body) ? json_encode($body, JSON_THROW_ON_ERROR) : $body;
 

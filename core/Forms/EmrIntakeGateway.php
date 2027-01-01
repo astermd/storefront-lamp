@@ -8,6 +8,7 @@ namespace AsterMD\Storefront\Forms;
 
 use AsterMD\Sdk\AsterMDClient;
 use AsterMD\Sdk\Enum\Event;
+use AsterMD\Sdk\Exception\NotFoundException;
 use AsterMD\Storefront\Emr\ClientFactory;
 use AsterMD\Storefront\Support\OperatorLog;
 use Psr\Http\Client\ClientInterface;
@@ -26,6 +27,16 @@ use Psr\Http\Client\ClientInterface;
  * separate "is this the first save" boolean alongside the event would let the
  * two disagree, and the failure — an update against a record that was never
  * created — is invisible until someone reads the EMR.
+ *
+ * **An update that finds no record creates it.** The EMR keeps one submission
+ * per session and form, so an update is a 404 when this form was never
+ * created in this session. That happens when the journey fired the initiated
+ * event for another form, or cannot tell which form it fired it for
+ * ({@see IntakeSession::needsCreating()}). Dropping the save would leave the
+ * EMR without the answers, and the treatment would go to the doctor with
+ * another form's answers, or with none. So the gateway creates the record
+ * with the step's own initiated event, as the SDK requires, and then sends
+ * the update it was asked for. Any other failure is not retried.
  *
  * **What a failure writes to disk.** Never the exception *message*. The SDK
  * builds it from the provider's own `message` field and the payload this class
@@ -54,22 +65,36 @@ final class EmrIntakeGateway implements IntakeGateway
 
     public function record(string $session, Event $event, string $teleformId, array $data, ?array $progress): bool
     {
-        $initiating = self::initiates($event);
+        $operation = self::initiates($event) ? 'create' : 'update';
 
         try {
             $submissions = $this->client()->intakeSubmissions();
 
-            if ($initiating) {
+            if ($operation === 'create') {
                 $submissions->create($session, $event, $teleformId, $data, $progress);
-            } else {
+
+                return true;
+            }
+
+            try {
                 $submissions->update($session, $event, $teleformId, $data, $progress);
+            } catch (NotFoundException) {
+                $operation = 'create';
+                $submissions->create($session, self::initiatedFor($event), $teleformId, $data, $progress);
+                $operation = 'update';
+                $submissions->update($session, $event, $teleformId, $data, $progress);
+                $this->log->info('intake.submission_created_on_update', [
+                    'session' => $session,
+                    'event' => $event->value,
+                    'teleform_id' => $teleformId,
+                ]);
             }
 
             return true;
         } catch (\Throwable $e) {
             $this->log->warning('intake.submission_failed', [
                 'session' => $session,
-                'operation' => $initiating ? 'create' : 'update',
+                'operation' => $operation,
                 'event' => $event->value,
                 'teleform_id' => $teleformId,
                 'fields' => count($data),
@@ -85,6 +110,15 @@ final class EmrIntakeGateway implements IntakeGateway
     private static function initiates(Event $event): bool
     {
         return $event === Event::PreQualifyingInitiated || $event === Event::IntakeInitiated;
+    }
+
+    /** The event that creates the record this step's updates amend. */
+    private static function initiatedFor(Event $event): Event
+    {
+        return match ($event) {
+            Event::PreQualifyingInitiated, Event::PreQualifyingInProgress, Event::PreQualifyingCompleted => Event::PreQualifyingInitiated,
+            Event::IntakeInitiated, Event::IntakeInProgress, Event::IntakeCompleted => Event::IntakeInitiated,
+        };
     }
 
     private function client(): AsterMDClient
